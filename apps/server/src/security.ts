@@ -16,7 +16,7 @@ export function isAllowedHost(host: string | undefined): boolean {
 export function registerHostGuard(app: FastifyInstance): void {
   app.addHook("onRequest", async (req, reply) => {
     if (!isAllowedHost(req.headers.host)) {
-      return reply.code(403).send({ error: "forbidden_host" });
+      return reply.code(403).send({ error: "forbidden_host", message: "Requests must target the loopback address" });
     }
   });
 }

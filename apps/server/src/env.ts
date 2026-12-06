@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,6 +21,17 @@ if (!LOOPBACK.has(host)) {
   throw new Error(`CLAUDIX_HOST must be a loopback address (got "${host}"). This server is local-only.`);
 }
 
+/** Roots the folder picker may browse. Defaults: home dir and /media/<user> (removable/extra drives). */
+function browseRoots(): string[] {
+  const raw = process.env.CLAUDIX_BROWSE_ROOTS;
+  const candidates = raw
+    ? raw.split(path.delimiter).map((s) => s.trim()).filter(Boolean)
+    : [homedir(), path.join("/media", userInfo().username)];
+  const roots = candidates.map((p) => path.resolve(p)).filter((p) => existsSync(p));
+  if (roots.length === 0) throw new Error("No folder-picker roots exist. Set CLAUDIX_BROWSE_ROOTS.");
+  return roots;
+}
+
 const port = parsePort(process.env.CLAUDIX_PORT, 4317);
 
 export const env = {
@@ -32,6 +43,8 @@ export const env = {
     .filter(Boolean),
   /** Host header values accepted (DNS-rebinding protection). */
   allowedHosts: new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]),
+  /** Unresolved; paths.ts realpath()s them once at startup. */
+  browseRoots: browseRoots(),
   home: path.resolve(process.env.CLAUDIX_HOME ?? path.join(homedir(), ".claudix")),
   logLevel: process.env.CLAUDIX_LOG_LEVEL ?? "info",
 } as const;

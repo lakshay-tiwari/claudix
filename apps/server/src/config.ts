@@ -58,8 +58,18 @@ export function saveConfig(next: AppConfig): Promise<void> {
   return writeChain;
 }
 
-export async function updateConfig(mutate: (c: AppConfig) => AppConfig): Promise<AppConfig> {
-  const next = mutate(structuredClone(await loadConfig()));
-  await saveConfig(next);
-  return next;
+let updateChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * Read-modify-write, one at a time, so concurrent requests can't overwrite each
+ * other's changes. If `mutate` throws, nothing is saved and the error propagates.
+ */
+export function updateConfig(mutate: (c: AppConfig) => AppConfig): Promise<AppConfig> {
+  const run = updateChain.then(async () => {
+    const next = mutate(structuredClone(await loadConfig()));
+    await saveConfig(next);
+    return next;
+  });
+  updateChain = run.catch(() => {});
+  return run;
 }

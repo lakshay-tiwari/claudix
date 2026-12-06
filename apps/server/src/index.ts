@@ -4,6 +4,9 @@ import { env } from "./env";
 import { configPath, loadConfig } from "./config";
 import { registerHostGuard, isAllowedOrigin } from "./security";
 import { healthRoutes } from "./routes/health";
+import { repoRoutes } from "./routes/repos";
+import { browseRoutes } from "./routes/browse";
+import { registerErrorHandler } from "./errors";
 import { createWsServer } from "./ws";
 
 const app = Fastify({
@@ -15,11 +18,14 @@ const app = Fastify({
 });
 
 registerHostGuard(app);
+registerErrorHandler(app);
 await app.register(cors, {
   origin: (origin, cb) => cb(null, origin === undefined || isAllowedOrigin(origin)),
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
 });
 await app.register(healthRoutes);
+await app.register(repoRoutes);
+await app.register(browseRoutes);
 
 const ws = createWsServer(app.log);
 app.server.on("upgrade", ws.handleUpgrade);
