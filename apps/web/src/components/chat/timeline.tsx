@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { CircleAlert, Info, Loader2, TriangleAlert } from "lucide-react";
-import type { Conversation } from "@/store/chat";
+import { Button } from "@/components/ui/button";
+import { useChat, type Conversation } from "@/store/chat";
 import { Markdown } from "./markdown";
 import { PermissionCard } from "./permission-card";
 import { ToolCall } from "./tool-call";
@@ -20,7 +21,9 @@ function formatDuration(ms: number) {
 export function Timeline({ conversation, repoPath }: { conversation: Conversation; repoPath?: string }) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-  const { items, pending, state, status } = conversation;
+  const { items, pending, state, status, history } = conversation;
+  const loadEarlier = useChat((s) => s.loadEarlier);
+  const openSession = useChat((s) => s.openSession);
 
   // Follow new output only while the user is at the bottom.
   useEffect(() => {
@@ -44,10 +47,49 @@ export function Timeline({ conversation, repoPath }: { conversation: Conversatio
   return (
     <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-3 px-6 py-6">
-        {items.length === 0 && state === "unknown" && (
-          <p className="text-center text-sm text-muted-foreground">
-            Earlier messages aren&apos;t loaded yet. Send a message to resume this conversation.
-          </p>
+        {history.before !== null && history.status === "done" && (
+          <div className="flex justify-center">
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={history.loadingEarlier}
+              onClick={() => {
+                // Keep the reader's position when older items are inserted above.
+                const el = scroller.current;
+                const fromBottom = el ? el.scrollHeight - el.scrollTop : 0;
+                pinned.current = false;
+                void loadEarlier(conversation.sessionId).then(() =>
+                  requestAnimationFrame(() => el && (el.scrollTop = el.scrollHeight - fromBottom)),
+                );
+              }}
+            >
+              {history.loadingEarlier && <Loader2 className="animate-spin" />} Load earlier messages
+            </Button>
+          </div>
+        )}
+        {history.status === "loading" && (
+          <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" /> Loading conversation…
+          </div>
+        )}
+        {history.status === "error" && (
+          <div className="flex flex-col items-center gap-2 py-6 text-sm">
+            <span className="text-red-300">Couldn&apos;t load this conversation: {history.error}</span>
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={() =>
+                openSession(conversation.repoId, {
+                  sessionId: conversation.sessionId,
+                  title: conversation.title,
+                  lastModified: conversation.lastModified ?? conversation.createdAt,
+                  live: null,
+                })
+              }
+            >
+              Retry
+            </Button>
+          </div>
         )}
 
         {items.map((item) => {

@@ -5,10 +5,10 @@ A local-first web workspace for Claude Code, built on the official
 It reuses your existing Claude Code installation and login. Everything runs on
 your machine and binds to `127.0.0.1` only.
 
-> Status: **Phase 3 — Claude conversations.** Repository management and chat
-> with Claude through the Agent SDK: streaming replies, tool timeline,
-> permission prompts, stop, follow-ups and resume. History browsing (Phase 4)
-> and the file explorer (Phase 5) come next (see `prompts/`).
+> Status: **Phase 4 — conversation history.** Repository management, chat with
+> Claude through the Agent SDK, and every past Claude Code conversation grouped
+> under its repository, ready to reopen and continue. The file explorer
+> (Phase 5) comes next (see `prompts/`).
 
 ## Requirements
 
@@ -137,9 +137,33 @@ from Claude Code's own transcript the next time you send a message. Before
 resuming, the server checks that the session was recorded in that
 repository's folder.
 
-The sidebar lists conversations started from this browser (titles and IDs are
-kept in `localStorage`). Phase 4 replaces this with full history read from
-`~/.claude/projects`, including earlier messages.
+## Conversation history
+
+The sidebar shows each repository with its conversations underneath, newest
+first. This includes conversations you had in the Claude Code terminal, not
+only ones started here. Click a repository to expand it, then click a
+conversation to open it. Its earlier messages load from Claude Code's
+transcript, and sending a message resumes **that exact session** in the
+repository's folder. The header shows the session ID (click to copy) and when
+it was last active. Long conversations load the most recent 400 transcript
+entries first; **Load earlier messages** pages back.
+
+How it works (no database, nothing copied):
+
+- Sessions are discovered with the Agent SDK's `listSessions({ dir })` and read
+  with `getSessionMessages()`, straight from `~/.claude/projects`.
+- A session is shown under a repository only if its **recorded working
+  directory** resolves to that repository's real path. The storage folder name
+  is never trusted on its own. Opening or resuming re-checks this on the
+  server.
+- Transcript entries are converted to the same events as the live stream, so
+  history and live replies render identically. Text injected by the CLI (slash
+  command output, task notifications, interruptions) is shown as small notices
+  rather than as your messages; thinking blocks are not shown.
+- Missing, deleted or unreadable transcripts return a clear error; a malformed
+  line in a transcript doesn't stop the rest from loading.
+- The list refreshes when a turn finishes, when you expand a repository, and
+  when the window regains focus.
 
 ## Endpoints
 
@@ -151,6 +175,13 @@ Errors are always `{ error: <code>, message }` (`packages/shared/src/api.ts`).
   Errors: `400` invalid, `403` outside allowed roots or unreadable, `404`
   missing, `409` already registered.
 - `DELETE /repos/:id` unregisters a repository and returns `204` (`404` if unknown).
+- `GET /repos/:id/sessions` returns `{ repoId, sessions: [{ sessionId, title,
+  firstPrompt, lastModified, createdAt, gitBranch, live }] }`, newest first.
+- `GET /repos/:id/sessions/:sessionId/messages?before=&limit=` returns
+  `{ sessionId, events, total, before }`: normalized events for one page of the
+  transcript (`before` is the offset to load the previous page, or `null`).
+  Returns `409 session_mismatch` if the session wasn't recorded in this
+  repository, and `404` if it doesn't exist.
 - `GET /fs/browse?path=&hidden=1` lists subfolders for the picker:
   `{ path, parent, roots, entries: [{ name, path, isGitRepo }], truncated, isGitRepo }`.
 - `WS /ws` uses JSON messages with a `type` field; all types are defined in

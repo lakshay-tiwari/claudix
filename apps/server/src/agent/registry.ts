@@ -4,12 +4,11 @@
  * recorded in.
  */
 import { randomUUID } from "node:crypto";
-import { realpath } from "node:fs/promises";
-import { getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { FastifyBaseLogger } from "fastify";
 import type { ChatPermissionMode, ErrorCode, Repository } from "@claudix/shared";
 import { HttpError } from "../errors";
 import { resolveRepository } from "../repos";
+import { verifySessionRepo as verifyRecordedRepo } from "../sessions";
 import { BusyError, SessionRun, type Client } from "./session-run";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,11 +53,11 @@ export function createRegistry(log: FastifyBaseLogger) {
 
   /** Confirm that a stored session was recorded in this repository before resuming it there. */
   async function verifySessionRepo(sessionId: string, repo: Repository): Promise<void> {
-    const info = await getSessionInfo(sessionId);
-    if (!info) throw new ChatError("not_found", "No Claude session with this ID was found.");
-    const recorded = info.cwd ? await realpath(info.cwd).catch(() => info.cwd) : undefined;
-    if (recorded !== repo.path) {
-      throw new ChatError("session_mismatch", "This session belongs to a different directory than the selected repository.");
+    try {
+      await verifyRecordedRepo(sessionId, repo);
+    } catch (err) {
+      if (err instanceof HttpError && (err.code === "not_found" || err.code === "session_mismatch")) throw new ChatError(err.code, err.message);
+      throw err;
     }
   }
 
@@ -118,7 +117,13 @@ export function createRegistry(log: FastifyBaseLogger) {
     for (const run of [...runs.values()]) run.close(reason);
   }
 
-  return { start, send, get, detachClient, closeAll, size: () => runs.size };
+  /** Live state for the session list; null when no Claude process is open for it. */
+  function liveState(sessionId: string): "starting" | "running" | "idle" | null {
+    const state = runs.get(sessionId)?.state;
+    return state && state !== "closed" ? state : null;
+  }
+
+  return { start, send, get, detachClient, closeAll, liveState, size: () => runs.size };
 }
 
 export type Registry = ReturnType<typeof createRegistry>;

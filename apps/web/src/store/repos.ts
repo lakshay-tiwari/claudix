@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { AddRepositoryRequest, ListRepositoriesResponse, Repository, RepositoryWithStatus } from "@claudix/shared";
 import { api } from "@/lib/api";
+import { useSessions } from "./sessions";
 
 interface ReposState {
   repositories: RepositoryWithStatus[];
@@ -44,6 +45,7 @@ export const useRepos = create<ReposState>()(
       add: async (req) => {
         const repo = await api<Repository>("/repos", { method: "POST", json: req });
         set((s) => ({ repositories: [...s.repositories, { ...repo, available: true }], activeRepoId: repo.id }));
+        useSessions.getState().setExpanded(repo.id, true);
         return repo;
       },
 

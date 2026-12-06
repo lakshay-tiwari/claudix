@@ -8,6 +8,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   not_accessible: 403,
   outside_allowed_roots: 403,
   already_registered: 409,
+  session_mismatch: 409,
   forbidden_host: 403,
   internal: 500,
 };

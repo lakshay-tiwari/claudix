@@ -7,9 +7,13 @@ import type {
   ChatPermissionMode,
   PermissionRequest,
   ServerMessage,
+  SessionHistoryResponse,
   SessionState,
+  SessionSummary,
 } from "@claudix/shared";
+import { api, errorMessage } from "@/lib/api";
 import { onServerMessage, onSocketOpen, useConnection } from "./connection";
+import { useSessions } from "./sessions";
 
 export type ToolStatus = "running" | "awaiting_permission" | "done" | "error" | "denied";
 
@@ -56,6 +60,16 @@ export interface Conversation {
   model?: string;
   /** Set by Stop; the next result is shown as "Stopped" rather than an error. */
   stopRequested?: boolean;
+  /** Last activity (ms), from Claude's storage or local events. */
+  lastModified?: number;
+  history: {
+    /** "done" once the transcript has been read (or the conversation began in this tab). */
+    status: "idle" | "loading" | "done" | "error";
+    error?: string;
+    /** Transcript offset for "load earlier"; null when everything is loaded. */
+    before: number | null;
+    loadingEarlier?: boolean;
+  };
 }
 
 interface PendingStart {
@@ -79,6 +93,9 @@ interface ChatState {
   respond: (sessionId: string, requestId: string, decision: "allow" | "deny", opts?: { remember?: boolean; message?: string }) => void;
   setPermissionMode: (sessionId: string | null, mode: ChatPermissionMode) => void;
   select: (sessionId: string | null) => void;
+  /** Open a stored session: shows it, reads its transcript, and attaches if it's live. */
+  openSession: (repoId: string, summary: SessionSummary) => void;
+  loadEarlier: (sessionId: string) => Promise<void>;
 }
 
 let seq = 0;
@@ -90,7 +107,27 @@ const titleFrom = (prompt: string) => {
 const send = (msg: Parameters<ReturnType<typeof useConnection.getState>["send"]>[0]) => useConnection.getState().send(msg);
 
 function emptyConversation(sessionId: string, repoId: string, title: string, mode: ChatPermissionMode): Conversation {
-  return { sessionId, repoId, title, createdAt: Date.now(), items: [], state: "starting", permissionMode: mode, pending: [], status: null };
+  return {
+    sessionId,
+    repoId,
+    title,
+    createdAt: Date.now(),
+    lastModified: Date.now(),
+    items: [],
+    state: "starting",
+    permissionMode: mode,
+    pending: [],
+    status: null,
+    // Started here: there is no earlier transcript to load.
+    history: { status: "done", before: null },
+  };
+}
+
+/** Replay transcript events into timeline items (same reducer as live events). */
+function itemsFromEvents(events: AgentEvent[]): ChatItem[] {
+  let c = emptyConversation("history", "", "", "default");
+  for (const e of events) c = applyEvent(c, e);
+  return c.items;
 }
 
 /** Apply one normalized agent event to a conversation's timeline. */
@@ -216,7 +253,11 @@ export const useChat = create<ChatState>()(
             }
             return;
           case "chat.event":
-            patch(msg.sessionId, (c) => applyEvent(c, msg.event));
+            patch(msg.sessionId, (c) => ({ ...applyEvent(c, msg.event), lastModified: Date.now() }));
+            if (msg.event.kind === "result") {
+              const repoId = get().conversations[msg.sessionId]?.repoId;
+              if (repoId) useSessions.getState().refreshSoon(repoId);
+            }
             return;
           case "permission.request":
             patch(msg.sessionId, (c) => {
@@ -276,7 +317,7 @@ export const useChat = create<ChatState>()(
       onSocketOpen(() => {
         // Re-attach to sessions that may still be open on the server (reload or reconnect).
         for (const c of Object.values(get().conversations)) {
-          if (c.state !== "closed") send({ type: "chat.attach", sessionId: c.sessionId });
+          if (c.state === "starting" || c.state === "running" || c.state === "idle") send({ type: "chat.attach", sessionId: c.sessionId });
         }
       });
 
@@ -318,30 +359,69 @@ export const useChat = create<ChatState>()(
         },
 
         select: (sessionId) => set({ activeId: sessionId, startError: null }),
+
+        openSession: (repoId, summary) => {
+          const { sessionId } = summary;
+          const existing = get().conversations[sessionId];
+          if (!existing) {
+            set((s) => ({
+              conversations: {
+                ...s.conversations,
+                [sessionId]: {
+                  ...emptyConversation(sessionId, repoId, summary.title, s.newPermissionMode),
+                  createdAt: summary.createdAt ?? summary.lastModified,
+                  lastModified: summary.lastModified,
+                  state: summary.live ?? "unknown",
+                  history: { status: "idle", before: null },
+                },
+              },
+            }));
+          }
+          set({ activeId: sessionId, startError: null });
+
+          const c = get().conversations[sessionId]!;
+          if (c.history.status === "idle" || c.history.status === "error") {
+            patch(sessionId, (x) => ({ ...x, history: { ...x.history, status: "loading", error: undefined } }));
+            api<SessionHistoryResponse>(`/repos/${encodeURIComponent(repoId)}/sessions/${encodeURIComponent(sessionId)}/messages`).then(
+              (res) =>
+                patch(sessionId, (x) => ({
+                  ...x,
+                  // Anything that streamed in while the transcript was loading stays after it.
+                  items: [...itemsFromEvents(res.events), ...x.items],
+                  history: { status: "done", before: res.before },
+                })),
+              (err: unknown) => patch(sessionId, (x) => ({ ...x, history: { ...x.history, status: "error", error: errorMessage(err) } })),
+            );
+          }
+          // If the server still has this session open, re-attach for live events and pending approvals.
+          if (summary.live) send({ type: "chat.attach", sessionId });
+        },
+
+        loadEarlier: async (sessionId) => {
+          const c = get().conversations[sessionId];
+          if (!c || c.history.before === null || c.history.loadingEarlier) return;
+          patch(sessionId, (x) => ({ ...x, history: { ...x.history, loadingEarlier: true } }));
+          try {
+            const res = await api<SessionHistoryResponse>(
+              `/repos/${encodeURIComponent(c.repoId)}/sessions/${encodeURIComponent(sessionId)}/messages?before=${c.history.before}`,
+            );
+            patch(sessionId, (x) => ({
+              ...x,
+              items: [...itemsFromEvents(res.events), ...x.items],
+              history: { status: "done", before: res.before },
+            }));
+          } catch (err) {
+            patch(sessionId, (x) => ({ ...x, history: { ...x.history, loadingEarlier: false, error: errorMessage(err) } }));
+          }
+        },
       };
     },
     {
       name: "claudix.chat",
-      version: 1,
-      // Only conversation metadata is kept in the browser. Message history lives in
-      // Claude Code's own transcripts and is loaded from there (Phase 4).
-      partialize: (s) => ({
-        newPermissionMode: s.newPermissionMode,
-        conversations: Object.fromEntries(
-          Object.values(s.conversations).map((c) => [
-            c.sessionId,
-            { sessionId: c.sessionId, repoId: c.repoId, title: c.title, createdAt: c.createdAt, permissionMode: c.permissionMode },
-          ]),
-        ),
-      }),
-      merge: (persisted, current) => {
-        const p = (persisted ?? {}) as Partial<ChatState>;
-        const conversations: Record<string, Conversation> = {};
-        for (const meta of Object.values(p.conversations ?? {})) {
-          conversations[meta.sessionId] = { ...meta, items: [], state: "unknown", pending: [], status: null };
-        }
-        return { ...current, newPermissionMode: p.newPermissionMode ?? current.newPermissionMode, conversations };
-      },
+      version: 2,
+      // History lives in Claude Code's transcripts; only UI choices are kept here.
+      partialize: (s) => ({ newPermissionMode: s.newPermissionMode }),
+      migrate: (persisted) => ({ newPermissionMode: (persisted as Partial<ChatState> | null)?.newPermissionMode ?? "default" }),
     },
   ),
 );

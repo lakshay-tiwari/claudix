@@ -2,7 +2,6 @@
 
 import { FolderGit2 } from "lucide-react";
 import { ChatPanel } from "@/components/chat/chat-panel";
-import { ConversationList } from "@/components/chat/conversation-list";
 import { ConnectionIndicator } from "@/components/connection-indicator";
 import { RepoList } from "@/components/repos/repo-list";
 import { useActiveRepo } from "@/store/repos";
@@ -15,7 +14,6 @@ export function AppShell() {
       <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar">
         <div className="px-3 pt-3 text-sm font-medium tracking-tight">Claudix</div>
         <RepoList />
-        {repo && <ConversationList repoId={repo.id} />}
         <div className="border-t">
           <ConnectionIndicator />
         </div>

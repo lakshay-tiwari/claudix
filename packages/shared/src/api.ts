@@ -13,6 +13,7 @@ export type ApiErrorCode =
   | "not_accessible"
   | "outside_allowed_roots"
   | "already_registered"
+  | "session_mismatch"
   | "forbidden_host"
   | "internal";
 
@@ -56,4 +57,34 @@ export interface AddRepositoryRequest {
   path: string;
   /** Display name; defaults to the folder name. */
   name?: string;
+}
+
+// ── Conversation history (read from Claude Code's own transcripts) ──
+
+export interface SessionSummary {
+  sessionId: string;
+  /** Custom title, Claude's summary, or the first prompt. */
+  title: string;
+  firstPrompt?: string;
+  /** Milliseconds since epoch. */
+  lastModified: number;
+  createdAt?: number;
+  gitBranch?: string;
+  /** State of the session's Claude process in this server, or null when not open. */
+  live: "starting" | "running" | "idle" | null;
+}
+
+export interface ListSessionsResponse {
+  repoId: string;
+  sessions: SessionSummary[];
+}
+
+export interface SessionHistoryResponse {
+  sessionId: string;
+  /** Normalized events, oldest first; replayed by the client like live events. */
+  events: import("./protocol").AgentEvent[];
+  /** Number of transcript messages in the session. */
+  total: number;
+  /** Pass as `before` to load the previous page; null when this page starts at the beginning. */
+  before: number | null;
 }

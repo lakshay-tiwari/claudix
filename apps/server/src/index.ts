@@ -6,6 +6,7 @@ import { registerHostGuard, isAllowedOrigin } from "./security";
 import { healthRoutes } from "./routes/health";
 import { repoRoutes } from "./routes/repos";
 import { browseRoutes } from "./routes/browse";
+import { sessionRoutes } from "./routes/sessions";
 import { registerErrorHandler } from "./errors";
 import { createWsServer } from "./ws";
 import { createRegistry } from "./agent/registry";
@@ -20,6 +21,7 @@ const app = Fastify({
 
 registerHostGuard(app);
 registerErrorHandler(app);
+const registry = createRegistry(app.log);
 await app.register(cors, {
   origin: (origin, cb) => cb(null, origin === undefined || isAllowedOrigin(origin)),
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
@@ -27,8 +29,8 @@ await app.register(cors, {
 await app.register(healthRoutes);
 await app.register(repoRoutes);
 await app.register(browseRoutes);
+await app.register(sessionRoutes, { registry });
 
-const registry = createRegistry(app.log);
 const ws = createWsServer(app.log, registry);
 app.server.on("upgrade", ws.handleUpgrade);
 

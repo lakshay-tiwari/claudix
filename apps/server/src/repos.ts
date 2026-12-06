@@ -57,3 +57,11 @@ export async function resolveRepository(id: string): Promise<Repository> {
   }
   return repo;
 }
+
+/** Look up a registered repository without checking that its folder still exists (for read-only history). */
+export async function getRepository(id: string): Promise<Repository> {
+  const { repositories } = await loadConfig();
+  const repo = repositories.find((r) => r.id === id);
+  if (!repo) throw new HttpError("not_found", "Repository not found");
+  return repo;
+}

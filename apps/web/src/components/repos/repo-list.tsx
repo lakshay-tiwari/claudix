@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, FolderGit2, Plus, X } from "lucide-react";
+import { AlertTriangle, ChevronRight, FolderGit2, Plus, SquarePen, X } from "lucide-react";
 import type { RepositoryWithStatus } from "@claudix/shared";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,10 +16,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { errorMessage } from "@/lib/api";
 import { useRepos } from "@/store/repos";
+import { useChat } from "@/store/chat";
+import { useSessions } from "@/store/sessions";
 import { FolderPickerDialog } from "./folder-picker-dialog";
+import { SessionList } from "./session-list";
 
 export function RepoList() {
   const { repositories, loaded, loadError, activeRepoId, load, select, remove } = useRepos();
+  const { expanded, setExpanded, load: loadSessions } = useSessions();
+  const startNew = useChat((s) => s.select);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<RepositoryWithStatus | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -27,6 +32,21 @@ export function RepoList() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Fetch sessions for expanded repositories.
+  const visible = repositories.filter((r) => expanded[r.id]).map((r) => r.id).join(",");
+  useEffect(() => {
+    for (const id of visible.split(",").filter(Boolean)) void loadSessions(id);
+  }, [visible, loadSessions]);
+
+  // Refresh when the window regains focus: sessions may have been created in the terminal.
+  useEffect(() => {
+    const onFocus = () => {
+      for (const id of visible.split(",").filter(Boolean)) useSessions.getState().refreshSoon(id);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [visible]);
 
   async function confirmRemove() {
     if (!pendingRemove) return;
@@ -62,36 +82,70 @@ export function RepoList() {
           <ul className="space-y-px">
             {repositories.map((repo) => {
               const active = repo.id === activeRepoId;
+              const open = !!expanded[repo.id];
               return (
-                <li key={repo.id} className="group relative">
-                  <button
-                    type="button"
-                    onClick={() => select(repo.id)}
-                    title={repo.path}
-                    aria-current={active ? "true" : undefined}
-                    className={`flex w-full items-center gap-2 rounded-md py-1.5 pr-7 pl-2 text-left text-sm transition-colors ${
-                      active ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-                    }`}
-                  >
-                    {repo.available ? (
-                      <FolderGit2 className="size-4 shrink-0" />
-                    ) : (
-                      <AlertTriangle className="size-4 shrink-0 text-amber-500" aria-label="Folder missing" />
-                    )}
-                    <span className="truncate">{repo.name}</span>
-                  </button>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={`Remove ${repo.name}`}
-                    className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                    onClick={() => {
-                      setRemoveError(null);
-                      setPendingRemove(repo);
-                    }}
-                  >
-                    <X />
-                  </Button>
+                <li key={repo.id}>
+                  <div className="group relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (active) {
+                          setExpanded(repo.id, !open);
+                        } else {
+                          select(repo.id);
+                          setExpanded(repo.id, true);
+                        }
+                      }}
+                      aria-expanded={open}
+                      title={repo.path}
+                      className={`flex w-full items-center gap-1.5 rounded-md py-1.5 pr-14 pl-1 text-left text-sm transition-colors ${
+                        active ? "text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                      }`}
+                    >
+                      <span
+                        aria-hidden
+                        onClick={(e) => {
+                          // The chevron only toggles; it doesn't switch repositories.
+                          e.stopPropagation();
+                          setExpanded(repo.id, !open);
+                        }}
+                        className="flex size-4 shrink-0 items-center justify-center"
+                      >
+                        <ChevronRight className={`size-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
+                      </span>
+                      {repo.available ? (
+                        <FolderGit2 className="size-4 shrink-0" />
+                      ) : (
+                        <AlertTriangle className="size-4 shrink-0 text-amber-500" aria-label="Folder missing" />
+                      )}
+                      <span className={`truncate ${active ? "font-medium" : ""}`}>{repo.name}</span>
+                    </button>
+                    <div className="absolute top-1/2 right-1 flex -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`New conversation in ${repo.name}`}
+                        onClick={() => {
+                          select(repo.id);
+                          startNew(null);
+                        }}
+                      >
+                        <SquarePen />
+                      </Button>
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`Remove ${repo.name}`}
+                        onClick={() => {
+                          setRemoveError(null);
+                          setPendingRemove(repo);
+                        }}
+                      >
+                        <X />
+                      </Button>
+                    </div>
+                  </div>
+                  {open && <SessionList repoId={repo.id} />}
                 </li>
               );
             })}

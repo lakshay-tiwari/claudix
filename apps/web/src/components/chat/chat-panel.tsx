@@ -1,10 +1,12 @@
 "use client";
 
-import { AlertTriangle, MessageSquarePlus } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, Check, Copy, MessageSquarePlus } from "lucide-react";
 import type { RepositoryWithStatus } from "@claudix/shared";
 import { Button } from "@/components/ui/button";
 import { useChat } from "@/store/chat";
 import { useConnection } from "@/store/connection";
+import { fullTimestamp, relativeTime } from "@/lib/time";
 import { Composer } from "./composer";
 import { Timeline } from "./timeline";
 
@@ -21,7 +23,15 @@ export function ChatPanel({ repo }: { repo: RepositoryWithStatus }) {
       <header className="flex h-11 shrink-0 items-center gap-2 border-b px-4">
         <span className="text-sm font-medium">{repo.name}</span>
         {activeForRepo ? (
-          <span className="truncate text-sm text-muted-foreground">/ {activeForRepo.title}</span>
+          <>
+            <span className="min-w-0 truncate text-sm text-muted-foreground">/ {activeForRepo.title}</span>
+            <SessionIdBadge sessionId={activeForRepo.sessionId} />
+            {activeForRepo.lastModified && (
+              <span className="shrink-0 text-xs text-muted-foreground" title={fullTimestamp(activeForRepo.lastModified)}>
+                {relativeTime(activeForRepo.lastModified)}
+              </span>
+            )}
+          </>
         ) : (
           <span className="truncate font-mono text-xs text-muted-foreground" title={repo.path}>
             {repo.path}
@@ -78,5 +88,25 @@ export function ChatPanel({ repo }: { repo: RepositoryWithStatus }) {
         </>
       )}
     </div>
+  );
+}
+
+function SessionIdBadge({ sessionId }: { sessionId: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      title={`Session ${sessionId} (click to copy)`}
+      onClick={() => {
+        void navigator.clipboard?.writeText(sessionId).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        });
+      }}
+      className="flex shrink-0 items-center gap-1 rounded px-1 font-mono text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
+      {sessionId.slice(0, 8)}
+      {copied ? <Check className="size-3" /> : <Copy className="size-3 opacity-60" />}
+    </button>
   );
 }
