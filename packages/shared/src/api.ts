@@ -88,3 +88,58 @@ export interface SessionHistoryResponse {
   /** Pass as `before` to load the previous page; null when this page starts at the beginning. */
   before: number | null;
 }
+
+// ── File explorer ───────────────────────────────────────────
+// Paths are relative to the repository root, "/"-separated; "" is the root.
+
+export type FsEntryKind = "dir" | "file" | "symlink" | "other";
+
+export interface FsEntry {
+  name: string;
+  path: string;
+  /** "symlink" only for links that point outside the repository or are broken (not openable). */
+  kind: FsEntryKind;
+  size?: number;
+  mtimeMs?: number;
+}
+
+export interface FsListResponse {
+  path: string;
+  entries: FsEntry[];
+  /** Entries in the directory after hiding ignored directories. */
+  total: number;
+  offset: number;
+  /** Offset of the next page, or null when this page is the last. */
+  nextOffset: number | null;
+  /** Ignored directories hidden from this listing. */
+  hidden: number;
+}
+
+export interface FsSearchResponse {
+  query: string;
+  results: FsEntry[];
+  /** True when the search stopped at its result, time or size limit. */
+  truncated: boolean;
+  /** Directory entries examined. */
+  scanned: number;
+}
+
+export interface FsFileResponse {
+  path: string;
+  size: number;
+  mtimeMs: number;
+  binary: boolean;
+  /** True when only the first part of a large file is returned. */
+  truncated: boolean;
+  /** UTF-8 text, or null for binary files. */
+  content: string | null;
+}
+
+export interface SettingsResponse {
+  /** Directory names hidden from the explorer. Does not affect what Claude can access. */
+  ignoredDirs: string[];
+}
+
+export interface UpdateIgnoredDirsRequest {
+  ignoredDirs: string[];
+}

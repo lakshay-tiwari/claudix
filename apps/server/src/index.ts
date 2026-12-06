@@ -7,6 +7,8 @@ import { healthRoutes } from "./routes/health";
 import { repoRoutes } from "./routes/repos";
 import { browseRoutes } from "./routes/browse";
 import { sessionRoutes } from "./routes/sessions";
+import { explorerRoutes } from "./routes/explorer";
+import { createWatchHub } from "./explorer/watch-hub";
 import { registerErrorHandler } from "./errors";
 import { createWsServer } from "./ws";
 import { createRegistry } from "./agent/registry";
@@ -22,6 +24,7 @@ const app = Fastify({
 registerHostGuard(app);
 registerErrorHandler(app);
 const registry = createRegistry(app.log);
+const hub = createWatchHub(app.log);
 await app.register(cors, {
   origin: (origin, cb) => cb(null, origin === undefined || isAllowedOrigin(origin)),
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
@@ -30,8 +33,9 @@ await app.register(healthRoutes);
 await app.register(repoRoutes);
 await app.register(browseRoutes);
 await app.register(sessionRoutes, { registry });
+await app.register(explorerRoutes, { hub });
 
-const ws = createWsServer(app.log, registry);
+const ws = createWsServer(app.log, registry, hub);
 app.server.on("upgrade", ws.handleUpgrade);
 
 if (process.env.ANTHROPIC_API_KEY) {
@@ -52,6 +56,7 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
   try {
     registry.closeAll("Server shutting down"); // terminates every Claude subprocess
+    await hub.closeAll();
     await ws.close();
     await app.close();
   } finally {

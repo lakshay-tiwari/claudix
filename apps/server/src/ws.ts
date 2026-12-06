@@ -15,6 +15,8 @@ import { isAllowedHost, isAllowedOrigin } from "./security";
 import { SERVER_VERSION } from "./version";
 import { ChatError, type Registry } from "./agent/registry";
 import type { Client } from "./agent/session-run";
+import type { WatchHub } from "./explorer/watch-hub";
+import { HttpError } from "./errors";
 
 const MAX_PAYLOAD = 4 * 1024 * 1024;
 const HEARTBEAT_MS = 30_000;
@@ -23,7 +25,7 @@ export function send(ws: WebSocket, msg: ServerMessage): void {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
 }
 
-export function createWsServer(log: FastifyBaseLogger, registry: Registry) {
+export function createWsServer(log: FastifyBaseLogger, registry: Registry, hub: WatchHub) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
   const alive = new WeakMap<WebSocket, boolean>();
   const clients = new WeakMap<WebSocket, Client>();
@@ -49,6 +51,7 @@ export function createWsServer(log: FastifyBaseLogger, registry: Registry) {
     ws.on("close", () => {
       log.debug({ client: client.id }, "ws closed");
       registry.detachClient(client);
+      void hub.dropClient(client);
     });
 
     ws.on("message", (data, isBinary) => {
@@ -72,7 +75,9 @@ export function createWsServer(log: FastifyBaseLogger, registry: Registry) {
           requestId: "requestId" in msg ? msg.requestId : undefined,
           sessionId: "sessionId" in msg ? msg.sessionId : undefined,
         };
-        if (err instanceof ChatError) {
+        if (err instanceof HttpError) {
+          send(ws, { type: "error", code: err.code === "not_found" ? "not_found" : "bad_request", message: err.message, ...ids });
+        } else if (err instanceof ChatError) {
           send(ws, { type: "error", code: err.code, message: err.message, ...ids });
         } else {
           log.error({ err, type: msg.type }, "ws handler failed");
@@ -122,6 +127,12 @@ export function createWsServer(log: FastifyBaseLogger, registry: Registry) {
         return;
       case "chat.setPermissionMode":
         await registry.get(msg.sessionId).setPermissionMode(msg.mode);
+        return;
+      case "fs.watch":
+        await hub.setDirs(client, msg.repoId, msg.dirs);
+        return;
+      case "fs.unwatch":
+        await hub.unwatch(client, msg.repoId);
         return;
       case "permission.respond": {
         const run = registry.get(msg.sessionId);

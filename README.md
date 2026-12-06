@@ -5,10 +5,9 @@ A local-first web workspace for Claude Code, built on the official
 It reuses your existing Claude Code installation and login. Everything runs on
 your machine and binds to `127.0.0.1` only.
 
-> Status: **Phase 4 — conversation history.** Repository management, chat with
-> Claude through the Agent SDK, and every past Claude Code conversation grouped
-> under its repository, ready to reopen and continue. The file explorer
-> (Phase 5) comes next (see `prompts/`).
+> Status: **Phase 5 — file explorer.** Repository management, chat with Claude
+> through the Agent SDK, conversation history per repository, and a live file
+> explorer. Phase 6 (polish and hardening) comes next (see `prompts/`).
 
 ## Requirements
 
@@ -137,6 +136,41 @@ from Claude Code's own transcript the next time you send a message. Before
 resuming, the server checks that the session was recorded in that
 repository's folder.
 
+## File explorer
+
+The right panel shows the selected repository's files.
+
+- **Tree:** folders load one level at a time when you expand them, and long
+  folders page in 500 entries at a time ("Show N more…"). Only the rows on
+  screen are rendered, so very large folders stay fast.
+- **Search:** finds files and folders by name (or by path when the query
+  contains `/`). It is a bounded walk that skips ignored folders and stops
+  early on huge repositories.
+- **Viewer:** click a file to view it with line numbers in the centre panel;
+  **Close** returns to the chat, which stays as you left it. Binary files are
+  detected and not shown; files over 1 MB show their first megabyte.
+- **Live updates:** while you or Claude change files, the tree and the open
+  file update within a fraction of a second, and changed files (and the
+  folders above them) are marked in amber for 15 seconds.
+- **Ignored folders** (gear icon): folder names hidden from the tree, search
+  and live updates in every repository. Defaults: `node_modules`, `.git`,
+  `.next`, `dist`, `build`, `coverage`, `__pycache__`, `.venv`, `vendor`. This
+  is a display setting only; it does not limit what Claude can read or edit.
+- The panel can be resized (drag its left edge; double-click to reset) and
+  hidden. Width and expanded folders are remembered.
+
+How it stays safe and light:
+
+- The browser only ever sends repository-relative paths together with a
+  repository ID. The server resolves each path with `realpath` and rejects
+  absolute paths, `..` escapes and symlinks that lead outside the repository.
+  Links pointing outside are listed but cannot be opened or expanded.
+- The explorer is read-only.
+- Watching uses [chokidar](https://github.com/paulmillr/chokidar) on exactly the
+  folders that are expanded in your browser, one level deep, never inside
+  ignored folders. Watchers are released when you collapse a folder, switch
+  repository or close the tab, and on server shutdown.
+
 ## Conversation history
 
 The sidebar shows each repository with its conversations underneath, newest
@@ -182,6 +216,16 @@ Errors are always `{ error: <code>, message }` (`packages/shared/src/api.ts`).
   transcript (`before` is the offset to load the previous page, or `null`).
   Returns `409 session_mismatch` if the session wasn't recorded in this
   repository, and `404` if it doesn't exist.
+- `GET /repos/:id/fs/list?path=&offset=&limit=` lists one directory level
+  (folders first, ignored folders hidden).
+- `GET /repos/:id/fs/search?q=&limit=` searches file and folder names.
+- `GET /repos/:id/fs/file?path=` returns `{ path, size, mtimeMs, binary,
+  truncated, content }` (up to 1 MB of text).
+- `GET /settings` and `PUT /settings/ignored-dirs` (`{ ignoredDirs: string[] }`,
+  plain folder names only) read and change the ignored folders.
+- WebSocket: `fs.watch { repoId, dirs }` sets the watched folders for this
+  connection, `fs.unwatch { repoId }` stops watching, and the server pushes
+  batched `fs.changed { repoId, changes: [{ event, path }] }`.
 - `GET /fs/browse?path=&hidden=1` lists subfolders for the picker:
   `{ path, parent, roots, entries: [{ name, path, isGitRepo }], truncated, isGitRepo }`.
 - `WS /ws` uses JSON messages with a `type` field; all types are defined in

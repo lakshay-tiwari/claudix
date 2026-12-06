@@ -30,6 +30,9 @@ export type ClientMessage =
   /** Close the session's Claude process. History stays on disk and can be resumed. */
   | { type: "chat.close"; sessionId: string }
   | { type: "chat.setPermissionMode"; sessionId: string; mode: ChatPermissionMode }
+  /** Watch these directories (repository-relative) for the file explorer; replaces the previous set. */
+  | { type: "fs.watch"; repoId: string; dirs: string[] }
+  | { type: "fs.unwatch"; repoId: string }
   | {
       type: "permission.respond";
       sessionId: string;
@@ -55,7 +58,14 @@ export type ServerMessage =
   | { type: "chat.state"; sessionId: string; state: SessionState; reason?: string; permissionMode?: ChatPermissionMode }
   | { type: "chat.event"; sessionId: string; event: AgentEvent }
   | ({ type: "permission.request"; sessionId: string } & PermissionRequest)
-  | { type: "permission.resolved"; sessionId: string; requestId: string; outcome: "allowed" | "denied" | "cancelled" };
+  | { type: "permission.resolved"; sessionId: string; requestId: string; outcome: "allowed" | "denied" | "cancelled" }
+  | { type: "fs.changed"; repoId: string; changes: FsChange[] };
+
+export interface FsChange {
+  event: "add" | "addDir" | "change" | "unlink" | "unlinkDir";
+  /** Repository-relative path. */
+  path: string;
+}
 
 export type ErrorCode =
   | "bad_request"
@@ -134,6 +144,8 @@ export const CLIENT_MESSAGE_TYPES: readonly ClientMessage["type"][] = [
   "chat.close",
   "chat.setPermissionMode",
   "permission.respond",
+  "fs.watch",
+  "fs.unwatch",
 ];
 
 export function isClientMessage(value: unknown): value is ClientMessage {
@@ -152,6 +164,10 @@ export function isClientMessage(value: unknown): value is ClientMessage {
       return isStr(v.sessionId);
     case "chat.setPermissionMode":
       return isStr(v.sessionId) && v.mode !== undefined && isMode(v.mode);
+    case "fs.watch":
+      return isStr(v.repoId) && Array.isArray(v.dirs) && v.dirs.length <= 1000 && v.dirs.every(isStr);
+    case "fs.unwatch":
+      return isStr(v.repoId);
     case "permission.respond":
       return (
         isStr(v.sessionId) &&
