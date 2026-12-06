@@ -1,30 +1,165 @@
 /**
  * WebSocket protocol between apps/web and apps/server.
  * Every message is a JSON object with a `type` discriminator.
- * Phase 1 only defines the connection handshake; later phases extend these unions.
+ *
+ * The server translates Claude Agent SDK messages into the small `AgentEvent`
+ * union below, so the browser never depends on SDK types.
  */
 
 export const WS_PATH = "/ws";
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
-/** Messages sent by the browser. */
+/** Permission modes the UI may choose. Bypass modes are intentionally not offered. */
+export const ALLOWED_PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
+export type ChatPermissionMode = (typeof ALLOWED_PERMISSION_MODES)[number];
+
+export const MAX_PROMPT_CHARS = 200_000;
+
+// ── Browser → server ────────────────────────────────────────
+
 export type ClientMessage =
-  | { type: "ping"; id: string };
+  | { type: "ping"; id: string }
+  /** Start a new conversation. The server picks the Claude session ID and replies with chat.started. */
+  | { type: "chat.start"; requestId: string; repoId: string; prompt: string; permissionMode?: ChatPermissionMode }
+  /** Follow-up message. If the session isn't open in this server, it is resumed from Claude's storage. */
+  | { type: "chat.send"; requestId: string; sessionId: string; repoId: string; prompt: string; permissionMode?: ChatPermissionMode }
+  /** Stop the current turn. The session stays open for follow-ups. */
+  | { type: "chat.cancel"; sessionId: string }
+  /** Re-attach to an open session after a reconnect; re-sends pending permission requests. */
+  | { type: "chat.attach"; sessionId: string }
+  /** Close the session's Claude process. History stays on disk and can be resumed. */
+  | { type: "chat.close"; sessionId: string }
+  | { type: "chat.setPermissionMode"; sessionId: string; mode: ChatPermissionMode }
+  | {
+      type: "permission.respond";
+      sessionId: string;
+      requestId: string;
+      decision: "allow" | "deny";
+      /** Allow: also apply the SDK's session-scoped suggestions so similar calls aren't asked again. */
+      rememberForSession?: boolean;
+      /** Deny: reason shown to Claude. */
+      message?: string;
+    };
 
-/** Messages sent by the server. */
+// ── Server → browser ────────────────────────────────────────
+
+export type SessionState = "starting" | "running" | "idle" | "closed";
+
 export type ServerMessage =
   | { type: "hello"; protocolVersion: number; serverVersion: string }
   | { type: "pong"; id: string; serverTime: number }
-  | { type: "error"; code: ErrorCode; message: string };
+  | { type: "error"; code: ErrorCode; message: string; requestId?: string; sessionId?: string }
+  | { type: "chat.started"; requestId: string; sessionId: string; repoId: string }
+  /** Acknowledges chat.send once the prompt is accepted. */
+  | { type: "chat.accepted"; requestId: string; sessionId: string }
+  | { type: "chat.state"; sessionId: string; state: SessionState; reason?: string; permissionMode?: ChatPermissionMode }
+  | { type: "chat.event"; sessionId: string; event: AgentEvent }
+  | ({ type: "permission.request"; sessionId: string } & PermissionRequest)
+  | { type: "permission.resolved"; sessionId: string; requestId: string; outcome: "allowed" | "denied" | "cancelled" };
 
-export type ErrorCode = "bad_request" | "unknown_type" | "internal";
+export type ErrorCode =
+  | "bad_request"
+  | "unknown_type"
+  | "internal"
+  | "not_found"
+  | "busy"
+  | "repo_unavailable"
+  | "session_mismatch"
+  | "sdk_error";
+
+export interface PermissionRequest {
+  requestId: string;
+  toolName: string;
+  toolUseId: string;
+  input: Record<string, unknown>;
+  /** Short human-readable label from the SDK, when provided. */
+  title?: string;
+  description?: string;
+  decisionReason?: string;
+  blockedPath?: string;
+  /** True when "allow for this session" is available. */
+  canRemember: boolean;
+  /** Set when a subagent asked. */
+  agentId?: string;
+}
+
+// ── Normalized agent events ─────────────────────────────────
+
+export type AgentEvent =
+  | {
+      kind: "init";
+      model: string;
+      cwd: string;
+      tools: string[];
+      permissionMode: string;
+      claudeCodeVersion: string;
+    }
+  /** Incremental assistant text. `key` identifies one text block: `${messageId}:${index}`. */
+  | { kind: "text_delta"; key: string; text: string; parentToolUseId: string | null }
+  /** Complete text of a block (ends streaming for `key`). */
+  | { kind: "text"; key: string; text: string; parentToolUseId: string | null }
+  | { kind: "tool_use"; toolUseId: string; name: string; input: unknown; parentToolUseId: string | null }
+  | { kind: "tool_result"; toolUseId: string; isError: boolean; content: string; truncated: boolean }
+  | { kind: "tool_progress"; toolUseId: string; toolName: string; elapsedSeconds: number }
+  | { kind: "status"; status: "requesting" | "compacting" | null }
+  | { kind: "api_retry"; attempt: number; maxRetries: number; retryDelayMs: number; error: string }
+  | { kind: "permission_denied"; toolUseId: string; toolName: string }
+  | {
+      kind: "result";
+      subtype: string;
+      isError: boolean;
+      text?: string;
+      errors?: string[];
+      durationMs: number;
+      costUsd: number;
+      numTurns: number;
+    }
+  | { kind: "notice"; level: "info" | "warning" | "error"; text: string }
+  /** A user prompt, echoed so every attached client renders the same timeline. */
+  | { kind: "user_prompt"; text: string };
+
+// ── Validation ──────────────────────────────────────────────
+
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isMode = (v: unknown): v is ChatPermissionMode =>
+  v === undefined || (ALLOWED_PERMISSION_MODES as readonly unknown[]).includes(v);
+const isPrompt = (v: unknown): v is string => isStr(v) && v.trim().length > 0 && v.length <= MAX_PROMPT_CHARS;
+
+export const CLIENT_MESSAGE_TYPES: readonly ClientMessage["type"][] = [
+  "ping",
+  "chat.start",
+  "chat.send",
+  "chat.cancel",
+  "chat.attach",
+  "chat.close",
+  "chat.setPermissionMode",
+  "permission.respond",
+];
 
 export function isClientMessage(value: unknown): value is ClientMessage {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
   switch (v.type) {
     case "ping":
-      return typeof v.id === "string";
+      return isStr(v.id);
+    case "chat.start":
+      return isStr(v.requestId) && isStr(v.repoId) && isPrompt(v.prompt) && isMode(v.permissionMode);
+    case "chat.send":
+      return isStr(v.requestId) && isStr(v.sessionId) && isStr(v.repoId) && isPrompt(v.prompt) && isMode(v.permissionMode);
+    case "chat.cancel":
+    case "chat.attach":
+    case "chat.close":
+      return isStr(v.sessionId);
+    case "chat.setPermissionMode":
+      return isStr(v.sessionId) && v.mode !== undefined && isMode(v.mode);
+    case "permission.respond":
+      return (
+        isStr(v.sessionId) &&
+        isStr(v.requestId) &&
+        (v.decision === "allow" || v.decision === "deny") &&
+        (v.rememberForSession === undefined || typeof v.rememberForSession === "boolean") &&
+        (v.message === undefined || isStr(v.message))
+      );
     default:
       return false;
   }

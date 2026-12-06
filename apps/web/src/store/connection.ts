@@ -15,6 +15,22 @@ interface ConnectionState {
   send: (msg: ClientMessage) => boolean;
 }
 
+type Listener = (msg: ServerMessage) => void;
+const listeners = new Set<Listener>();
+const openListeners = new Set<() => void>();
+
+/** Receive every server message. Returns an unsubscribe function. */
+export function onServerMessage(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** Called each time the socket (re)opens, e.g. to re-attach to open sessions. */
+export function onSocketOpen(fn: () => void): () => void {
+  openListeners.add(fn);
+  return () => openListeners.delete(fn);
+}
+
 let socket: WebSocket | null = null;
 let retry = 0;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -23,6 +39,7 @@ const pingSent = new Map<string, number>();
 
 export const useConnection = create<ConnectionState>((set, get) => {
   function handle(msg: ServerMessage) {
+    for (const fn of listeners) fn(msg);
     switch (msg.type) {
       case "hello":
         set({ serverVersion: msg.serverVersion });
@@ -34,7 +51,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
         break;
       }
       case "error":
-        console.warn("[claudix] server error", msg.code, msg.message);
+        if (!msg.sessionId && !msg.requestId) console.warn("[claudix] server error", msg.code, msg.message);
         break;
     }
   }
@@ -47,6 +64,7 @@ export const useConnection = create<ConnectionState>((set, get) => {
     ws.onopen = () => {
       retry = 0;
       set({ status: "open" });
+      for (const fn of openListeners) fn();
     };
     ws.onmessage = (ev) => {
       try {

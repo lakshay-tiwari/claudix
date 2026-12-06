@@ -128,3 +128,35 @@
     @apply font-sans;
   }
 }
+/* ── Chat content ─────────────────────────────────────────── */
+@layer components {
+  .md {
+    @apply leading-relaxed break-words;
+  }
+  .md > * + * {
+    @apply mt-3;
+  }
+  .md h1, .md h2, .md h3, .md h4 {
+    @apply font-semibold tracking-tight;
+  }
+  .md h1 { @apply text-lg; }
+  .md h2 { @apply text-base; }
+  .md ul { @apply list-disc pl-5; }
+  .md ol { @apply list-decimal pl-5; }
+  .md li + li { @apply mt-1; }
+  .md a { @apply underline underline-offset-2 hover:text-foreground; }
+  .md blockquote { @apply border-l-2 pl-3 text-muted-foreground; }
+  .md :not(pre) > code {
+    @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.85em];
+  }
+  .md pre {
+    @apply overflow-x-auto rounded-md border bg-card p-3 font-mono text-xs leading-relaxed;
+  }
+  .md table { @apply w-full border-collapse text-xs; }
+  .md th, .md td { @apply border px-2 py-1 text-left; }
+  .md hr { @apply border-border; }
+
+  .code-block {
+    @apply max-h-80 overflow-auto rounded-md bg-muted/50 p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words;
+  }
+}

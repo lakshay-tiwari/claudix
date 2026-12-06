@@ -8,6 +8,7 @@ import { repoRoutes } from "./routes/repos";
 import { browseRoutes } from "./routes/browse";
 import { registerErrorHandler } from "./errors";
 import { createWsServer } from "./ws";
+import { createRegistry } from "./agent/registry";
 
 const app = Fastify({
   logger: {
@@ -27,7 +28,8 @@ await app.register(healthRoutes);
 await app.register(repoRoutes);
 await app.register(browseRoutes);
 
-const ws = createWsServer(app.log);
+const registry = createRegistry(app.log);
+const ws = createWsServer(app.log, registry);
 app.server.on("upgrade", ws.handleUpgrade);
 
 if (process.env.ANTHROPIC_API_KEY) {
@@ -47,6 +49,7 @@ async function shutdown(signal: string): Promise<void> {
   const force = setTimeout(() => process.exit(1), 5_000);
   force.unref();
   try {
+    registry.closeAll("Server shutting down"); // terminates every Claude subprocess
     await ws.close();
     await app.close();
   } finally {

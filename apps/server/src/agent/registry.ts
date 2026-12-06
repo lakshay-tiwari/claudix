@@ -1,0 +1,124 @@
+/**
+ * Owns every open SessionRun. Guarantees at most one Claude process per
+ * session ID, and that a session only ever runs in the repository it was
+ * recorded in.
+ */
+import { randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
+import { getSessionInfo } from "@anthropic-ai/claude-agent-sdk";
+import type { FastifyBaseLogger } from "fastify";
+import type { ChatPermissionMode, ErrorCode, Repository } from "@claudix/shared";
+import { HttpError } from "../errors";
+import { resolveRepository } from "../repos";
+import { BusyError, SessionRun, type Client } from "./session-run";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export class ChatError extends Error {
+  constructor(
+    public code: ErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function createRegistry(log: FastifyBaseLogger) {
+  const runs = new Map<string, SessionRun>();
+  /** Resumes in progress, so concurrent sends for one session share a single process. */
+  const opening = new Map<string, Promise<SessionRun>>();
+
+  function newRun(sessionId: string, repo: Repository, resume: boolean, permissionMode: ChatPermissionMode): SessionRun {
+    const run = new SessionRun({
+      sessionId,
+      repo,
+      resume,
+      permissionMode,
+      log,
+      onClosed: (r) => {
+        if (runs.get(r.sessionId) === r) runs.delete(r.sessionId);
+      },
+    });
+    runs.set(sessionId, run);
+    return run;
+  }
+
+  async function repoOrThrow(repoId: string): Promise<Repository> {
+    try {
+      return await resolveRepository(repoId);
+    } catch (err) {
+      if (err instanceof HttpError) throw new ChatError("repo_unavailable", err.message);
+      throw err;
+    }
+  }
+
+  /** Confirm that a stored session was recorded in this repository before resuming it there. */
+  async function verifySessionRepo(sessionId: string, repo: Repository): Promise<void> {
+    const info = await getSessionInfo(sessionId);
+    if (!info) throw new ChatError("not_found", "No Claude session with this ID was found.");
+    const recorded = info.cwd ? await realpath(info.cwd).catch(() => info.cwd) : undefined;
+    if (recorded !== repo.path) {
+      throw new ChatError("session_mismatch", "This session belongs to a different directory than the selected repository.");
+    }
+  }
+
+  async function start(client: Client, requestId: string, repoId: string, prompt: string, mode: ChatPermissionMode = "default") {
+    const repo = await repoOrThrow(repoId);
+    const run = newRun(randomUUID(), repo, false, mode);
+    // Announce the session before any of its events, so the browser can file them.
+    client.send({ type: "chat.started", requestId, sessionId: run.sessionId, repoId });
+    run.attach(client);
+    run.start();
+    run.send(prompt);
+    return run;
+  }
+
+  async function send(client: Client, sessionId: string, repoId: string, prompt: string, mode: ChatPermissionMode = "default") {
+    if (!UUID_RE.test(sessionId)) throw new ChatError("bad_request", "Invalid session ID");
+    let run = runs.get(sessionId);
+    if (!run) {
+      let pending = opening.get(sessionId);
+      if (!pending) {
+        pending = (async () => {
+          const repo = await repoOrThrow(repoId);
+          await verifySessionRepo(sessionId, repo);
+          const existing = runs.get(sessionId);
+          if (existing) return existing;
+          const r = newRun(sessionId, repo, true, mode);
+          r.start();
+          return r;
+        })().finally(() => opening.delete(sessionId));
+        opening.set(sessionId, pending);
+      }
+      run = await pending;
+    }
+    if (run.repo.id !== repoId) throw new ChatError("session_mismatch", "This session is open under a different repository.");
+    run.attach(client);
+    try {
+      run.send(prompt);
+    } catch (err) {
+      if (err instanceof BusyError) throw new ChatError("busy", err.message);
+      throw err;
+    }
+    return run;
+  }
+
+  function get(sessionId: string): SessionRun {
+    const run = runs.get(sessionId);
+    if (!run) throw new ChatError("not_found", "This session is not open.");
+    return run;
+  }
+
+  /** Called when a WebSocket closes. */
+  function detachClient(client: Client): void {
+    for (const run of runs.values()) run.detach(client);
+  }
+
+  function closeAll(reason: string): void {
+    for (const run of [...runs.values()]) run.close(reason);
+  }
+
+  return { start, send, get, detachClient, closeAll, size: () => runs.size };
+}
+
+export type Registry = ReturnType<typeof createRegistry>;
