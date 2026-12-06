@@ -5,9 +5,10 @@ A local-first web workspace for Claude Code, built on the official
 It reuses your existing Claude Code installation and login. Everything runs on
 your machine and binds to `127.0.0.1` only.
 
-> Status: **Phase 5 — file explorer.** Repository management, chat with Claude
-> through the Agent SDK, conversation history per repository, and a live file
-> explorer. Phase 6 (polish and hardening) comes next (see `prompts/`).
+> Status: **Phase 6 — UI polish and customization.** All six phases from
+> `prompts/` are implemented: repository management, chat with Claude through
+> the Agent SDK, conversation history per repository, a live file explorer,
+> and a polished, customizable workspace.
 
 ## Requirements
 
@@ -136,6 +137,41 @@ from Claude Code's own transcript the next time you send a message. Before
 resuming, the server checks that the session was recorded in that
 repository's folder.
 
+## Workspace
+
+Three panels: **sidebar** (left), **chat** (centre) and **files** (right).
+
+- **Sidebar:** *New conversation* (in the selected repository), *Search
+  conversations* (filters titles, first prompts and session IDs across every
+  repository), the repository list with each repository's history, and the
+  connection status and settings at the bottom.
+- **Chat:** markdown with syntax-highlighted code blocks (copy button on
+  hover), streaming replies, the tool timeline, permission cards and the
+  composer.
+- **Files panel:** two tabs. *Files* is the explorer below. *Changes* shows the
+  repository's `git status` (branch, modified/added/deleted/renamed/untracked
+  files) and, above it, the files Claude edited in the current conversation.
+  It refreshes when files change, when a Claude turn finishes and when the
+  window regains focus. Click a file to open it.
+
+### Customization
+
+Open **Settings** (gear icon, bottom of the sidebar):
+
+| Setting | Notes |
+| --- | --- |
+| Theme | Dark (default) or light. |
+| Text size | 12–18 px; scales the whole interface. |
+| Sidebar / Files panel | Show or hide. Each panel also has its own hide button; when hidden, a small button at the top edge brings it back. |
+| Ignored folders | See below. |
+| Layout → Reset | Restores panel sizes, visibility and text size. |
+
+Drag a panel's inner edge to resize it (double-click the edge to reset).
+
+Preferences are saved in the `ui` section of `~/.claudix/config.json`, so they
+survive clearing the browser. A copy in `localStorage` is applied before the
+page paints, which avoids a flash of the wrong theme.
+
 ## File explorer
 
 The right panel shows the selected repository's files.
@@ -221,8 +257,14 @@ Errors are always `{ error: <code>, message }` (`packages/shared/src/api.ts`).
 - `GET /repos/:id/fs/search?q=&limit=` searches file and folder names.
 - `GET /repos/:id/fs/file?path=` returns `{ path, size, mtimeMs, binary,
   truncated, content }` (up to 1 MB of text).
-- `GET /settings` and `PUT /settings/ignored-dirs` (`{ ignoredDirs: string[] }`,
-  plain folder names only) read and change the ignored folders.
+- `GET /repos/:id/git/status` returns `{ git, branch, files: [{ path, from?,
+  code, kind, staged }], truncated }` (read-only `git status`; `git: false`
+  outside a work tree).
+- `GET /settings` returns `{ ignoredDirs, ui }`. `PUT /settings/ignored-dirs`
+  (`{ ignoredDirs: string[] }`, plain folder names only) changes the ignored
+  folders. `PUT /settings/ui` takes any subset of `{ theme, fontSize,
+  showSidebar, showExplorer, sidebarWidth, explorerWidth }`; numbers are
+  clamped to their allowed ranges.
 - WebSocket: `fs.watch { repoId, dirs }` sets the watched folders for this
   connection, `fs.unwatch { repoId }` stops watching, and the server pushes
   batched `fs.changed { repoId, changes: [{ event, path }] }`.

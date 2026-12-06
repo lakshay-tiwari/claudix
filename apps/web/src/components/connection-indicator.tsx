@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useConnection } from "@/store/connection";
 
 const LABEL = { idle: "Offline", connecting: "Connecting…", open: "Connected", closed: "Disconnected" } as const;
-const DOT = { idle: "bg-zinc-500", connecting: "bg-amber-500", open: "bg-emerald-500", closed: "bg-red-500" } as const;
+const DOT = { idle: "bg-zinc-500", connecting: "bg-warn", open: "bg-ok", closed: "bg-danger" } as const;
 
 /** Owns the app's WebSocket lifetime and shows its state. */
 export function ConnectionIndicator() {

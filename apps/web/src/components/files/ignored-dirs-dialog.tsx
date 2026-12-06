@@ -73,7 +73,7 @@ export function IgnoredDirsDialog({ open, onOpenChange }: { open: boolean; onOpe
             <Plus /> Add
           </Button>
         </form>
-        {error && <p className="text-xs text-red-300">{error}</p>}
+        {error && <p className="text-xs text-danger">{error}</p>}
         <DialogFooter className="sm:justify-between">
           <Button variant="ghost" onClick={() => setDraft([...DEFAULT_IGNORED_DIRS])}>
             Reset to defaults

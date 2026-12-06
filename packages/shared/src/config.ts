@@ -10,8 +10,47 @@ export interface Repository {
 
 export interface UiPreferences {
   theme: "dark" | "light";
+  /** Base text size in px (12–18); 14 is the default. Scales the whole interface. */
   fontSize: number;
+  showSidebar: boolean;
   showExplorer: boolean;
+  /** Panel widths in px. */
+  sidebarWidth: number;
+  explorerWidth: number;
+}
+
+export const DEFAULT_UI: UiPreferences = {
+  theme: "dark",
+  fontSize: 14,
+  showSidebar: true,
+  showExplorer: true,
+  sidebarWidth: 264,
+  explorerWidth: 300,
+};
+
+export const UI_LIMITS = {
+  fontSize: [12, 18],
+  sidebarWidth: [200, 480],
+  explorerWidth: [220, 640],
+} as const;
+
+/** Coerce untrusted input into valid preferences, falling back field by field. */
+export function sanitizeUi(input: unknown, base: UiPreferences = DEFAULT_UI): UiPreferences {
+  const r = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const num = (k: keyof typeof UI_LIMITS) => {
+    const v = r[k];
+    const [lo, hi] = UI_LIMITS[k];
+    return typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(Math.max(v, lo), hi)) : base[k];
+  };
+  const bool = (k: "showSidebar" | "showExplorer") => (typeof r[k] === "boolean" ? (r[k] as boolean) : base[k]);
+  return {
+    theme: r.theme === "light" || r.theme === "dark" ? r.theme : base.theme,
+    fontSize: num("fontSize"),
+    showSidebar: bool("showSidebar"),
+    showExplorer: bool("showExplorer"),
+    sidebarWidth: num("sidebarWidth"),
+    explorerWidth: num("explorerWidth"),
+  };
 }
 
 export interface AppConfig {

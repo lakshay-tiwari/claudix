@@ -10,8 +10,8 @@ import { ToolCall } from "./tool-call";
 
 const NOTICE_ICON = {
   info: <Info className="size-3.5" />,
-  warning: <TriangleAlert className="size-3.5 text-amber-500" />,
-  error: <CircleAlert className="size-3.5 text-red-400" />,
+  warning: <TriangleAlert className="size-3.5 text-warn" />,
+  error: <CircleAlert className="size-3.5 text-danger" />,
 };
 
 function formatDuration(ms: number) {
@@ -46,7 +46,7 @@ export function Timeline({ conversation, repoPath }: { conversation: Conversatio
 
   return (
     <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-3xl flex-col gap-3 px-6 py-6">
+      <div className="mx-auto flex max-w-3xl flex-col gap-2.5 px-6 pt-6 pb-8">
         {history.before !== null && history.status === "done" && (
           <div className="flex justify-center">
             <Button
@@ -74,7 +74,7 @@ export function Timeline({ conversation, repoPath }: { conversation: Conversatio
         )}
         {history.status === "error" && (
           <div className="flex flex-col items-center gap-2 py-6 text-sm">
-            <span className="text-red-300">Couldn&apos;t load this conversation: {history.error}</span>
+            <span className="text-danger">Couldn&apos;t load this conversation: {history.error}</span>
             <Button
               size="xs"
               variant="secondary"
@@ -96,13 +96,13 @@ export function Timeline({ conversation, repoPath }: { conversation: Conversatio
           switch (item.kind) {
             case "user":
               return (
-                <div key={item.id} className="ml-auto max-w-[85%] rounded-lg bg-muted px-3.5 py-2 text-sm whitespace-pre-wrap">
+                <div key={item.id} className="ml-auto max-w-[85%] rounded-xl rounded-br-sm bg-muted px-3.5 py-2 text-sm whitespace-pre-wrap animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
                   {item.text}
                 </div>
               );
             case "text":
               return (
-                <div key={item.id} className={`text-sm ${item.parent ? "ml-6 text-muted-foreground" : ""}`}>
+                <div key={item.id} className={`text-sm leading-relaxed ${item.parent ? "ml-6 text-muted-foreground" : ""}`}>
                   <Markdown text={item.text} />
                 </div>
               );
@@ -112,7 +112,7 @@ export function Timeline({ conversation, repoPath }: { conversation: Conversatio
               return (
                 <div key={item.id} className="flex items-center gap-2 text-xs text-muted-foreground">
                   {NOTICE_ICON[item.level]}
-                  <span className={item.level === "error" ? "text-red-300" : ""}>{item.text}</span>
+                  <span className={item.level === "error" ? "text-danger" : ""}>{item.text}</span>
                 </div>
               );
             case "result":
@@ -126,7 +126,7 @@ export function Timeline({ conversation, repoPath }: { conversation: Conversatio
                   ) : item.stopped ? (
                     <span title={item.errors?.join("\n")}>Stopped</span>
                   ) : (
-                    <span className="text-red-300">
+                    <span className="text-danger">
                       {item.subtype.replace(/^error_/, "").replaceAll("_", " ")}
                       {item.errors?.length ? `: ${item.errors.join("; ")}` : ""}
                     </span>

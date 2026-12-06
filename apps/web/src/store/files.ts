@@ -44,8 +44,6 @@ interface FilesState {
   open: OpenFile | null;
   search: SearchState;
   ignoredDirs: string[] | null;
-  panelWidth: number;
-  panelOpen: boolean;
 
   setRepo: (repoId: string | null) => void;
   loadDir: (path: string, opts?: { more?: boolean }) => Promise<void>;
@@ -57,8 +55,6 @@ interface FilesState {
   setSearch: (query: string) => void;
   loadSettings: () => Promise<void>;
   saveIgnoredDirs: (dirs: string[]) => Promise<void>;
-  setPanelWidth: (w: number) => void;
-  setPanelOpen: (open: boolean) => void;
 }
 
 export const RECENT_MS = 15_000;
@@ -167,8 +163,6 @@ export const useFiles = create<FilesState>()(
         open: null,
         search: { query: "", loading: false, error: null, results: [], truncated: false },
         ignoredDirs: null,
-        panelWidth: 300,
-        panelOpen: true,
 
         setRepo: (repoId) => {
           const prev = get().repoId;
@@ -284,13 +278,11 @@ export const useFiles = create<FilesState>()(
           if (q) get().setSearch(q);
         },
 
-        setPanelWidth: (w) => set({ panelWidth: Math.round(Math.min(Math.max(w, 220), 640)) }),
-        setPanelOpen: (open) => set({ panelOpen: open }),
       };
     },
     {
       name: "claudix.files",
-      partialize: (s) => ({ expanded: s.expanded, panelWidth: s.panelWidth, panelOpen: s.panelOpen }),
+      partialize: (s) => ({ expanded: s.expanded }),
     },
   ),
 );

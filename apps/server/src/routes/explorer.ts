@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import type { FsFileResponse, FsListResponse, FsSearchResponse, SettingsResponse, UpdateIgnoredDirsRequest } from "@claudix/shared";
+import { sanitizeUi, type FsFileResponse, type FsListResponse, type FsSearchResponse, type GitStatusResponse, type SettingsResponse, type UiPreferences, type UpdateIgnoredDirsRequest } from "@claudix/shared";
+import { gitStatus } from "../git";
 import { loadConfig, updateConfig } from "../config";
 import { HttpError } from "../errors";
 import { listDir, readFile, searchFiles } from "../explorer/explorer";
@@ -83,16 +84,41 @@ export async function explorerRoutes(app: FastifyInstance, opts: { hub: WatchHub
     },
   );
 
-  app.get("/settings", async (): Promise<SettingsResponse> => ({ ignoredDirs: (await loadConfig()).ignoredDirs }));
+  app.get<{ Params: { id: string } }>("/repos/:id/git/status", { schema: { params: idParams } }, async (req): Promise<GitStatusResponse> => {
+    const repo = await resolveRepository(req.params.id);
+    return gitStatus(repo);
+  });
+
+  app.get("/settings", async (): Promise<SettingsResponse> => {
+    const c = await loadConfig();
+    return { ignoredDirs: c.ignoredDirs, ui: c.ui };
+  });
+
+  app.put<{ Body: Partial<UiPreferences> }>(
+    "/settings/ui",
+    { schema: { body: { type: "object", additionalProperties: false, maxProperties: 10, properties: {
+      theme: { type: "string", enum: ["dark", "light"] },
+      fontSize: { type: "number" },
+      showSidebar: { type: "boolean" },
+      showExplorer: { type: "boolean" },
+      sidebarWidth: { type: "number" },
+      explorerWidth: { type: "number" },
+    } } } },
+    async (req): Promise<SettingsResponse> => {
+      // Partial update; out-of-range numbers are clamped.
+      const next = await updateConfig((c) => ({ ...c, ui: sanitizeUi({ ...c.ui, ...req.body }, c.ui) }));
+      return { ignoredDirs: next.ignoredDirs, ui: next.ui };
+    },
+  );
 
   app.put<{ Body: UpdateIgnoredDirsRequest }>(
     "/settings/ignored-dirs",
     { schema: { body: { type: "object", required: ["ignoredDirs"], additionalProperties: false, properties: { ignoredDirs: { type: "array" } } } } },
     async (req): Promise<SettingsResponse> => {
       const ignoredDirs = normalizeIgnoredDirs(req.body.ignoredDirs);
-      await updateConfig((c) => ({ ...c, ignoredDirs }));
+      const next = await updateConfig((c) => ({ ...c, ignoredDirs }));
       await opts.hub.reloadIgnored();
-      return { ignoredDirs };
+      return { ignoredDirs, ui: next.ui };
     },
   );
 }

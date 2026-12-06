@@ -123,6 +123,10 @@ function userText(text: string): AgentEvent[] {
   const t = text.trim();
   if (!t) return [];
   if (/^\[Request interrupted by user/.test(t)) return [{ kind: "notice", level: "info", text: "Interrupted by user" }];
+  // Written by Claude Code when it compacts a long conversation; not something the user typed.
+  if (/^This session is being continued from a previous conversation/.test(t)) {
+    return [{ kind: "notice", level: "info", text: "Continued from a summary of the earlier conversation" }];
+  }
   for (const rule of INJECTED) {
     const m = rule.tag.exec(t);
     if (m) {

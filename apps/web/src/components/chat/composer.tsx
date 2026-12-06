@@ -44,7 +44,7 @@ export function Composer({ placeholder, running, disabled, disabledReason, mode,
 
   return (
     <div className="mx-auto w-full max-w-3xl px-6 pb-5">
-      <div className="rounded-xl border bg-card focus-within:border-ring/60">
+      <div className="rounded-xl border bg-card shadow-xs transition-[border-color,box-shadow] focus-within:border-ring/60 focus-within:shadow-sm">
         <textarea
           ref={ref}
           value={text}
@@ -85,7 +85,7 @@ export function Composer({ placeholder, running, disabled, disabledReason, mode,
           )}
         </div>
       </div>
-      <p className="mt-1.5 text-center text-[11px] text-muted-foreground">Enter to send · Shift+Enter for a new line</p>
+      <p className="mt-1.5 text-center text-[11px] text-muted-foreground/70">Enter to send · Shift+Enter for a new line</p>
     </div>
   );
 }

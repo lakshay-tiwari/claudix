@@ -18,7 +18,12 @@ interface Row {
 }
 
 /** Sessions of one repository: Claude's stored sessions plus any just started here that aren't on disk yet. */
-export function SessionList({ repoId }: { repoId: string }) {
+export function matchesQuery(q: string, s: { sessionId: string; title: string; firstPrompt?: string }) {
+  const needle = q.trim().toLowerCase();
+  return !needle || s.title.toLowerCase().includes(needle) || (s.firstPrompt ?? "").toLowerCase().includes(needle) || s.sessionId.startsWith(needle);
+}
+
+export function SessionList({ repoId, query = "" }: { repoId: string; query?: string }) {
   const entry = useSessions((s) => s.byRepo[repoId]);
   const conversations = useChat((s) => s.conversations);
   const activeId = useChat((s) => s.activeId);
@@ -34,20 +39,22 @@ export function SessionList({ repoId }: { repoId: string }) {
     const localOnly = Object.values(conversations)
       .filter((c) => c.repoId === repoId && !known.has(c.sessionId))
       .map((c) => ({ sessionId: c.sessionId, title: c.title, lastModified: c.lastModified ?? c.createdAt }));
-    return [...localOnly, ...stored.map((s) => ({ sessionId: s.sessionId, title: s.title, lastModified: s.lastModified, summary: s }))].sort(
-      (a, b) => b.lastModified - a.lastModified,
-    );
-  }, [entry?.sessions, conversations, repoId]);
+    return [...(localOnly as Row[]), ...stored.map((s) => ({ sessionId: s.sessionId, title: s.title, lastModified: s.lastModified, summary: s }))]
+      .filter((r) => matchesQuery(query, { sessionId: r.sessionId, title: r.title, firstPrompt: r.summary?.firstPrompt }))
+      .sort((a, b) => b.lastModified - a.lastModified);
+  }, [entry?.sessions, conversations, repoId, query]);
+  const searching = query.trim().length > 0;
+  const shown = searching ? rows : rows.slice(0, limit);
 
   if (!entry || (entry.loading && !entry.loaded)) {
     return <div className="py-1 pl-8 text-xs text-muted-foreground">Loading…</div>;
   }
-  if (entry.error) return <div className="py-1 pr-2 pl-8 text-xs text-red-300">{entry.error}</div>;
-  if (rows.length === 0) return <div className="py-1 pl-8 text-xs text-muted-foreground">No conversations yet</div>;
+  if (entry.error) return <div className="py-1 pr-2 pl-8 text-xs text-danger">{entry.error}</div>;
+  if (rows.length === 0) return <div className="py-1 pl-8 text-xs text-muted-foreground">{searching ? "No matches" : "No conversations yet"}</div>;
 
   return (
     <ul className="space-y-px pb-1">
-      {rows.slice(0, limit).map((row) => {
+      {shown.map((row) => {
         const conv = conversations[row.sessionId];
         const active = row.sessionId === activeId && repoId === activeRepoId;
         const live = conv?.state && conv.state !== "unknown" && conv.state !== "closed" ? conv.state : (row.summary?.live ?? null);
@@ -63,16 +70,18 @@ export function SessionList({ repoId }: { repoId: string }) {
               }}
               title={`${row.title}\nSession ${row.sessionId}\n${fullTimestamp(row.lastModified)}`}
               aria-current={active ? "true" : undefined}
-              className={`flex w-full items-center gap-2 rounded-md py-1 pr-2 pl-7 text-left text-[13px] transition-colors ${
-                active ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+              className={`relative flex w-full items-center gap-2 rounded-md py-1 pr-2 pl-7 text-left text-[13px] transition-colors ${
+                active
+                  ? "bg-sidebar-accent text-foreground before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r-full before:bg-brand"
+                  : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
               }`}
             >
               {needsApproval ? (
-                <ShieldQuestion className="size-3.5 shrink-0 text-amber-500" aria-label="Needs approval" />
+                <ShieldQuestion className="size-3.5 shrink-0 text-warn" aria-label="Needs approval" />
               ) : live === "running" || live === "starting" ? (
                 <Loader2 className="size-3.5 shrink-0 animate-spin" aria-label="Working" />
               ) : (
-                <MessageSquare className={`size-3.5 shrink-0 ${live ? "text-emerald-500" : ""}`} aria-label={live ? "Open" : undefined} />
+                <MessageSquare className={`size-3.5 shrink-0 ${live ? "text-ok" : ""}`} aria-label={live ? "Open" : undefined} />
               )}
               <span className="min-w-0 flex-1 truncate">{row.title}</span>
               <span className="shrink-0 text-[11px] text-muted-foreground/70 tabular-nums">{relativeTime(row.lastModified)}</span>
@@ -80,7 +89,7 @@ export function SessionList({ repoId }: { repoId: string }) {
           </li>
         );
       })}
-      {rows.length > limit && (
+      {!searching && rows.length > limit && (
         <li>
           <button type="button" onClick={() => setLimit((l) => l + PAGE * 2)} className="py-1 pl-7 text-xs text-muted-foreground hover:text-foreground">
             Show {Math.min(rows.length - limit, PAGE * 2)} more

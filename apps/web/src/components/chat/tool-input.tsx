@@ -7,10 +7,10 @@ export function ToolInput({ name, input }: { name: string; input: unknown }) {
     return (
       <pre className="code-block">
         {i.old_string.split("\n").map((l, n) => (
-          <div key={`o${n}`} className="text-red-400/90">- {l}</div>
+          <div key={`o${n}`} className="text-danger/90">- {l}</div>
         ))}
         {i.new_string.split("\n").map((l, n) => (
-          <div key={`n${n}`} className="text-emerald-400/90">+ {l}</div>
+          <div key={`n${n}`} className="text-ok/90">+ {l}</div>
         ))}
       </pre>
     );

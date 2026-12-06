@@ -138,6 +138,27 @@ export interface FsFileResponse {
 export interface SettingsResponse {
   /** Directory names hidden from the explorer. Does not affect what Claude can access. */
   ignoredDirs: string[];
+  ui: import("./config").UiPreferences;
+}
+
+export interface GitFileStatus {
+  /** Repository-relative path (the new path for renames). */
+  path: string;
+  /** Previous path, for renames and copies. */
+  from?: string;
+  /** Two-letter porcelain code, e.g. " M", "A ", "??". */
+  code: string;
+  kind: "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted";
+  staged: boolean;
+}
+
+export interface GitStatusResponse {
+  /** False when the repository folder is not a git work tree (or git is unavailable). */
+  git: boolean;
+  branch: string | null;
+  files: GitFileStatus[];
+  /** True when the list was cut short. */
+  truncated: boolean;
 }
 
 export interface UpdateIgnoredDirsRequest {

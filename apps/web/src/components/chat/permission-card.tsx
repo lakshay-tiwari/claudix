@@ -16,9 +16,9 @@ export function PermissionCard({ sessionId, request, repoPath }: { sessionId: st
   const summary = toolSummary(request.toolName, request.input, repoPath);
 
   return (
-    <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm" role="alertdialog" aria-label={`Allow ${request.toolName}?`}>
+    <div className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-sm" role="alertdialog" aria-label={`Allow ${request.toolName}?`}>
       <div className="mb-2 flex items-start gap-2">
-        <ShieldQuestion className="mt-0.5 size-4 shrink-0 text-amber-500" />
+        <ShieldQuestion className="mt-0.5 size-4 shrink-0 text-warn" />
         <div className="min-w-0">
           <div className="font-medium">
             {request.title ?? (

@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { DEFAULT_IGNORED_DIRS, type AppConfig } from "@claudix/shared";
+import { DEFAULT_IGNORED_DIRS, DEFAULT_UI, sanitizeUi, type AppConfig } from "@claudix/shared";
 import { env } from "./env";
 
 export const configPath = path.join(env.home, "config.json");
@@ -10,7 +10,7 @@ function defaults(): AppConfig {
     version: 1,
     repositories: [],
     ignoredDirs: [...DEFAULT_IGNORED_DIRS],
-    ui: { theme: "dark", fontSize: 14, showExplorer: true },
+    ui: { ...DEFAULT_UI },
   };
 }
 
@@ -26,7 +26,7 @@ function normalize(raw: unknown): AppConfig {
     version: 1,
     repositories: Array.isArray(r.repositories) ? r.repositories : base.repositories,
     ignoredDirs: Array.isArray(r.ignoredDirs) ? r.ignoredDirs.filter((d) => typeof d === "string") : base.ignoredDirs,
-    ui: { ...base.ui, ...(typeof r.ui === "object" && r.ui ? r.ui : {}) },
+    ui: sanitizeUi(r.ui, base.ui),
   };
 }
 

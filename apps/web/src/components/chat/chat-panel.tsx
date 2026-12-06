@@ -20,8 +20,10 @@ export function ChatPanel({ repo }: { repo: RepositoryWithStatus }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b px-4">
-        <span className="text-sm font-medium">{repo.name}</span>
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b px-4 whitespace-nowrap">
+        <span className="max-w-[30%] shrink-0 truncate text-sm font-medium" title={repo.name}>
+          {repo.name}
+        </span>
         {activeForRepo ? (
           <>
             <span className="min-w-0 truncate text-sm text-muted-foreground">/ {activeForRepo.title}</span>
@@ -37,8 +39,8 @@ export function ChatPanel({ repo }: { repo: RepositoryWithStatus }) {
             {repo.path}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-2">
-          {activeForRepo?.model && <span className="text-xs text-muted-foreground">{activeForRepo.model}</span>}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {activeForRepo?.model && <span className="hidden text-xs text-muted-foreground xl:inline">{activeForRepo.model}</span>}
           {activeForRepo && (
             <Button size="xs" variant="ghost" onClick={() => select(null)}>
               <MessageSquarePlus /> New
@@ -70,11 +72,11 @@ export function ChatPanel({ repo }: { repo: RepositoryWithStatus }) {
                 <p className="text-xs text-muted-foreground">Claude works in {repo.path}</p>
               </>
             ) : (
-              <span className="flex items-center gap-2 text-sm text-amber-500">
+              <span className="flex items-center gap-2 text-sm text-warn">
                 <AlertTriangle className="size-4" /> This folder is missing or unreadable.
               </span>
             )}
-            {startError && <p className="text-sm text-red-300">{startError}</p>}
+            {startError && <p className="text-sm text-danger">{startError}</p>}
           </div>
           <Composer
             placeholder={`Ask Claude to work on ${repo.name}…`}

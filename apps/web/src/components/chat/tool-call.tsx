@@ -8,9 +8,9 @@ import { toolSummary } from "./tool-summary";
 
 const STATUS_ICON: Record<ToolStatus, React.ReactNode> = {
   running: <Loader2 className="size-3.5 animate-spin text-muted-foreground" />,
-  awaiting_permission: <ShieldQuestion className="size-3.5 text-amber-500" />,
-  done: <Check className="size-3.5 text-emerald-500" />,
-  error: <CircleAlert className="size-3.5 text-red-400" />,
+  awaiting_permission: <ShieldQuestion className="size-3.5 text-warn" />,
+  done: <Check className="size-3.5 text-ok" />,
+  error: <CircleAlert className="size-3.5 text-danger" />,
   denied: <Ban className="size-3.5 text-muted-foreground" />,
 };
 const STATUS_LABEL: Record<ToolStatus, string> = {
@@ -28,7 +28,7 @@ export const ToolCall = memo(function ToolCall({ item, repoPath }: { item: ToolI
   const summary = toolSummary(item.name, item.input, repoPath);
 
   return (
-    <div className={`rounded-md border bg-card/40 text-sm ${item.parent ? "ml-6" : ""}`}>
+    <div className={`rounded-md border border-transparent bg-muted/40 text-[13px] transition-colors hover:border-border ${open ? "border-border" : ""} ${item.parent ? "ml-6" : ""}`}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -37,7 +37,7 @@ export const ToolCall = memo(function ToolCall({ item, repoPath }: { item: ToolI
         title={STATUS_LABEL[item.status]}
       >
         <ChevronRight className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
-        <span className="shrink-0 font-medium">{item.name}</span>
+        <span className="shrink-0 font-medium text-foreground/90">{item.name}</span>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{summary}</span>
         {item.status === "running" && item.elapsed !== undefined && (
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{Math.round(item.elapsed)}s</span>
@@ -47,12 +47,12 @@ export const ToolCall = memo(function ToolCall({ item, repoPath }: { item: ToolI
         </span>
       </button>
       {open && (
-        <div className="space-y-2 border-t px-2.5 py-2">
+        <div className="space-y-2 border-t px-2.5 py-2 animate-in fade-in-0 duration-150">
           <ToolInput name={item.name} input={item.input} />
           {item.result !== undefined && (
             <div>
               <div className="mb-1 text-xs text-muted-foreground">{item.status === "error" ? "Error" : "Result"}</div>
-              <pre className={`code-block ${item.status === "error" ? "text-red-300" : ""}`}>
+              <pre className={`code-block ${item.status === "error" ? "text-danger" : ""}`}>
                 {item.result || "(no output)"}
                 {item.truncated && <span className="text-muted-foreground">{"\n"}… output truncated</span>}
               </pre>

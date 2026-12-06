@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronRight, ChevronsDownUp, File, Folder, FolderOpen, Link2Off, Loader2, PanelRightClose, RefreshCw, Search, Settings2, X } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, File, Folder, FolderOpen, Link2Off, Loader2, RefreshCw, Search, Settings2, X } from "lucide-react";
 import type { FsEntry } from "@claudix/shared";
 import { Button } from "@/components/ui/button";
 import { RECENT_MS, useFiles } from "@/store/files";
@@ -15,7 +15,7 @@ type Row =
 
 const ROW_H = 26;
 
-export function FileExplorer({ repoId, available, onHide }: { repoId: string; available: boolean; onHide: () => void }) {
+export function FileExplorer({ repoId, available }: { repoId: string; available: boolean }) {
   const { dirs, expanded, recent, open, search, setRepo, loadDir, toggleDir, collapseAll, refresh, openFile, setSearch } = useFiles();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -67,27 +67,10 @@ export function FileExplorer({ repoId, available, onHide }: { repoId: string; av
   const isRecent = (p: string) => (recent[p] ?? 0) > now - RECENT_MS;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-1 border-b pr-1.5 pl-3">
-        <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Files</span>
-        <div className="ml-auto flex">
-          <Button size="icon-xs" variant="ghost" aria-label="Refresh" title="Refresh" onClick={refresh} disabled={!available}>
-            <RefreshCw />
-          </Button>
-          <Button size="icon-xs" variant="ghost" aria-label="Collapse all" title="Collapse all" onClick={collapseAll} disabled={!available}>
-            <ChevronsDownUp />
-          </Button>
-          <Button size="icon-xs" variant="ghost" aria-label="Ignored folders" title="Ignored folders" onClick={() => setSettingsOpen(true)}>
-            <Settings2 />
-          </Button>
-          <Button size="icon-xs" variant="ghost" aria-label="Hide files" title="Hide files" onClick={onHide}>
-            <PanelRightClose />
-          </Button>
-        </div>
-      </div>
-
-      <div className="relative shrink-0 border-b px-2 py-1.5">
-        <Search className="pointer-events-none absolute top-1/2 left-4 size-3.5 -translate-y-1/2 text-muted-foreground" />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-0.5 border-b py-1.5 pr-1.5 pl-2">
+        <div className="relative min-w-0 flex-1">
+        <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <input
           value={search.query}
           onChange={(e) => setSearch(e.target.value)}
@@ -98,10 +81,20 @@ export function FileExplorer({ repoId, available, onHide }: { repoId: string; av
           className="h-7 w-full rounded-md border bg-transparent pr-7 pl-7 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:border-ring"
         />
         {searching && (
-          <button type="button" aria-label="Clear search" onClick={() => setSearch("")} className="absolute top-1/2 right-3.5 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+          <button type="button" aria-label="Clear search" onClick={() => setSearch("")} className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
             {search.loading ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />}
           </button>
         )}
+        </div>
+        <Button size="icon-xs" variant="ghost" aria-label="Refresh" title="Refresh" onClick={refresh} disabled={!available}>
+          <RefreshCw />
+        </Button>
+        <Button size="icon-xs" variant="ghost" aria-label="Collapse all" title="Collapse all" onClick={collapseAll} disabled={!available}>
+          <ChevronsDownUp />
+        </Button>
+        <Button size="icon-xs" variant="ghost" aria-label="Ignored folders" title="Ignored folders" onClick={() => setSettingsOpen(true)}>
+          <Settings2 />
+        </Button>
       </div>
 
       {!available ? (
@@ -139,7 +132,7 @@ export function FileExplorer({ repoId, available, onHide }: { repoId: string; av
               const row = rows[v.index]!;
               if (row.type === "status") {
                 return (
-                  <div key={row.key} style={{ ...style, paddingLeft: 12 + row.depth * 14 + 18 }} className={`flex items-center text-xs ${row.tone === "error" ? "text-red-300" : "text-muted-foreground"}`}>
+                  <div key={row.key} style={{ ...style, paddingLeft: 12 + row.depth * 14 + 18 }} className={`flex items-center text-xs ${row.tone === "error" ? "text-danger" : "text-muted-foreground"}`}>
                     <span className="truncate">{row.text}</span>
                   </div>
                 );
@@ -197,21 +190,21 @@ function TreeRow(props: {
       onClick={onClick}
       style={{ ...style, paddingLeft: 8 + depth * 14 }}
       className={`flex items-center gap-1 pr-2 text-left text-[13px] ${
-        active ? "bg-muted text-foreground" : inert ? "text-muted-foreground/60" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+        active ? "bg-sidebar-accent text-foreground" : inert ? "text-muted-foreground/60" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
       }`}
     >
       <span className="flex size-4 shrink-0 items-center justify-center">
         {entry.kind === "dir" && <ChevronRight className={`size-3.5 transition-transform ${expanded ? "rotate-90" : ""}`} />}
       </span>
       {entry.kind === "dir" ? (
-        expanded ? <FolderOpen className="size-3.5 shrink-0 text-sky-400/80" /> : <Folder className="size-3.5 shrink-0 text-sky-400/80" />
+        expanded ? <FolderOpen className="size-3.5 shrink-0 text-folder" /> : <Folder className="size-3.5 shrink-0 text-folder" />
       ) : entry.kind === "symlink" ? (
         <Link2Off className="size-3.5 shrink-0" />
       ) : (
         <File className="size-3.5 shrink-0 opacity-70" />
       )}
-      <span className={`min-w-0 flex-1 truncate ${recent ? "text-amber-300" : ""}`}>{entry.name}</span>
-      {recent && <span className="size-1.5 shrink-0 rounded-full bg-amber-400" aria-label="Recently changed" />}
+      <span className={`min-w-0 flex-1 truncate ${recent ? "text-warn" : ""}`}>{entry.name}</span>
+      {recent && <span className="size-1.5 shrink-0 rounded-full bg-warn" aria-label="Recently changed" />}
     </button>
   );
 }
@@ -226,7 +219,7 @@ function SearchRow({ entry, active, style, onOpen }: { entry: FsEntry; active: b
       style={style}
       className={`flex items-center gap-1.5 px-3 text-left text-[13px] ${active ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"}`}
     >
-      {entry.kind === "dir" ? <Folder className="size-3.5 shrink-0 text-sky-400/80" /> : <File className="size-3.5 shrink-0 opacity-70" />}
+      {entry.kind === "dir" ? <Folder className="size-3.5 shrink-0 text-folder" /> : <File className="size-3.5 shrink-0 opacity-70" />}
       <span className="shrink-0 text-foreground/90">{entry.name}</span>
       <span className="min-w-0 truncate text-xs text-muted-foreground/70">{dir}</span>
     </button>
