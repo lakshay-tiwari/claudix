@@ -1,0 +1,58 @@
+import Fastify from "fastify";
+import cors from "@fastify/cors";
+import { env } from "./env";
+import { configPath, loadConfig } from "./config";
+import { registerHostGuard, isAllowedOrigin } from "./security";
+import { healthRoutes } from "./routes/health";
+import { createWsServer } from "./ws";
+
+const app = Fastify({
+  logger: {
+    level: env.logLevel,
+    transport: undefined,
+  },
+  bodyLimit: 1024 * 1024,
+});
+
+registerHostGuard(app);
+await app.register(cors, {
+  origin: (origin, cb) => cb(null, origin === undefined || isAllowedOrigin(origin)),
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+});
+await app.register(healthRoutes);
+
+const ws = createWsServer(app.log);
+app.server.on("upgrade", ws.handleUpgrade);
+
+if (process.env.ANTHROPIC_API_KEY) {
+  app.log.warn(
+    "ANTHROPIC_API_KEY is set: the Agent SDK will bill this key instead of your Claude Code login. Unset it to use your existing login.",
+  );
+}
+
+await loadConfig();
+app.log.info({ configPath }, "config loaded");
+
+let shuttingDown = false;
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  app.log.info({ signal }, "shutting down");
+  const force = setTimeout(() => process.exit(1), 5_000);
+  force.unref();
+  try {
+    await ws.close();
+    await app.close();
+  } finally {
+    process.exit(0);
+  }
+}
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+
+try {
+  await app.listen({ host: env.host, port: env.port });
+} catch (err) {
+  app.log.error({ err }, "failed to start");
+  process.exit(1);
+}

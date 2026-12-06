@@ -1,0 +1,17 @@
+{
+  "name": "claudix",
+  "private": true,
+  "packageManager": "pnpm@10.33.1",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c yellow,cyan \"pnpm --filter @claudix/server dev\" \"pnpm --filter @claudix/web dev\"",
+    "dev:server": "pnpm --filter @claudix/server dev",
+    "dev:web": "pnpm --filter @claudix/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm --filter @claudix/web lint"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
