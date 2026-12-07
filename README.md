@@ -35,6 +35,8 @@ Then open <http://127.0.0.1:3000>. The status card should show the WebSocket as
 | `pnpm dev`          | Runs server (`:4317`) and web (`:3000`) together      |
 | `pnpm dev:server`   | Server only, restarts on change (`tsx watch`)         |
 | `pnpm dev:web`      | Next.js only                                          |
+| `pnpm build:start`  | Production build, then runs server and web together   |
+| `pnpm start`        | Runs the last production build (no rebuild)           |
 | `pnpm typecheck`    | Typechecks every workspace                            |
 | `pnpm lint`         | ESLint for the web app                                |
 

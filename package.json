@@ -8,6 +8,8 @@
     "dev:server": "pnpm --filter @claudix/server dev",
     "dev:web": "pnpm --filter @claudix/web dev",
     "build": "pnpm -r build",
+    "start": "concurrently -k -n server,web -c yellow,cyan \"pnpm --filter @claudix/server start\" \"pnpm --filter @claudix/web start\"",
+    "build:start": "pnpm build && pnpm start",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm --filter @claudix/web lint"
   },
