@@ -14,6 +14,7 @@ import type {
 } from "@claudix/shared";
 import { api, errorMessage } from "@/lib/api";
 import { onServerMessage, onSocketOpen, useConnection } from "./connection";
+import { useRepos } from "./repos";
 import { useSessions } from "./sessions";
 import { useUi } from "./ui";
 
@@ -92,6 +93,8 @@ interface ChatState {
   pendingStart: PendingStart | null;
   startError: string | null;
   newPermissionMode: ChatPermissionMode;
+  /** The conversation that was open, remembered across page reloads. */
+  lastActive: { repoId: string; sessionId: string } | null;
 
   startConversation: (repoId: string, prompt: string) => boolean;
   sendMessage: (sessionId: string, prompt: string) => boolean;
@@ -106,7 +109,11 @@ interface ChatState {
   loadEarlier: (sessionId: string) => Promise<void>;
   /** Stop this session's Claude process on the server. History stays on disk. */
   closeSession: (sessionId: string) => void;
+  /** After a reload, reopen the conversation that was open before. Runs once. */
+  restoreLast: () => Promise<void>;
 }
+
+let restored = false;
 
 let seq = 0;
 const uid = () => `i${++seq}`;
@@ -248,6 +255,7 @@ export const useChat = create<ChatState>()(
             set((s) => ({
               pendingStart: null,
               activeId: msg.sessionId,
+              lastActive: { repoId: msg.repoId, sessionId: msg.sessionId },
               conversations: { ...s.conversations, [msg.sessionId]: emptyConversation(msg.sessionId, msg.repoId, titleFrom(ps.prompt), ps.permissionMode) },
             }));
             return;
@@ -341,6 +349,7 @@ export const useChat = create<ChatState>()(
         pendingStart: null,
         startError: null,
         newPermissionMode: "default",
+        lastActive: null,
 
         startConversation: (repoId, prompt) => {
           const requestId = crypto.randomUUID();
@@ -391,7 +400,10 @@ export const useChat = create<ChatState>()(
           if (c.state === "running" || c.state === "idle" || c.state === "starting") send({ type: "chat.setModel", sessionId, model, effort });
         },
 
-        select: (sessionId) => set({ activeId: sessionId, startError: null }),
+        select: (sessionId) => {
+          const c = sessionId ? get().conversations[sessionId] : undefined;
+          set({ activeId: sessionId, startError: null, lastActive: c ? { repoId: c.repoId, sessionId: c.sessionId } : null });
+        },
 
         openSession: (repoId, summary) => {
           const { sessionId } = summary;
@@ -410,7 +422,7 @@ export const useChat = create<ChatState>()(
               },
             }));
           }
-          set({ activeId: sessionId, startError: null });
+          set({ activeId: sessionId, startError: null, lastActive: { repoId, sessionId } });
 
           const c = get().conversations[sessionId]!;
           if (c.history.status === "idle" || c.history.status === "error") {
@@ -432,6 +444,28 @@ export const useChat = create<ChatState>()(
 
         closeSession: (sessionId) => {
           send({ type: "chat.close", sessionId });
+        },
+
+        restoreLast: async () => {
+          if (restored) return;
+          restored = true;
+          const last = get().lastActive;
+          if (!last || get().activeId) return;
+          if (!useRepos.getState().repositories.some((r) => r.id === last.repoId)) {
+            set({ lastActive: null });
+            return;
+          }
+          await useSessions.getState().load(last.repoId);
+          // The user may have picked something else while the list was loading.
+          if (get().activeId) return;
+          const summary = useSessions.getState().byRepo[last.repoId]?.sessions.find((x) => x.sessionId === last.sessionId);
+          if (!summary) {
+            set({ lastActive: null });
+            return;
+          }
+          useRepos.getState().select(last.repoId);
+          useSessions.getState().setExpanded(last.repoId, true);
+          get().openSession(last.repoId, summary);
         },
 
         loadEarlier: async (sessionId) => {
@@ -457,7 +491,7 @@ export const useChat = create<ChatState>()(
       name: "claudix.chat",
       version: 2,
       // History lives in Claude Code's transcripts; only UI choices are kept here.
-      partialize: (s) => ({ newPermissionMode: s.newPermissionMode }),
+      partialize: (s) => ({ newPermissionMode: s.newPermissionMode, lastActive: s.lastActive }),
       migrate: (persisted) => ({ newPermissionMode: (persisted as Partial<ChatState> | null)?.newPermissionMode ?? "default" }),
     },
   ),

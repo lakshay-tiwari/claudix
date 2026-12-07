@@ -115,6 +115,8 @@ const INJECTED: { tag: RegExp; label: (inner: string) => string | null }[] = [
   { tag: /^<local-command-caveat>/, label: () => null },
   { tag: /^<command-message>/, label: () => null },
   { tag: /^<task-notification>/, label: () => "Background task notification" },
+  // A subagent's final report handed back to the main conversation.
+  { tag: /^<agent-message\b/, label: () => "Subagent reported back" },
   { tag: /^<system-reminder>/, label: () => null },
   { tag: /^<bash-(?:input|stdout|stderr)>/, label: () => null },
 ];

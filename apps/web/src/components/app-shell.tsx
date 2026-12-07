@@ -25,6 +25,21 @@ export function AppShell() {
   const { prefs, update, load, restoreCached } = useUi();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const viewing = repo && open && open.repoId === repo.id ? open : null;
+  const connect = useConnection((s) => s.connect);
+  const disconnect = useConnection((s) => s.disconnect);
+  const reposLoaded = useRepos((s) => s.loaded);
+
+  useEffect(() => {
+    // The app's single WebSocket lives as long as the shell, whichever panels are visible.
+    connect();
+    return disconnect;
+  }, [connect, disconnect]);
+  const restoreLast = useChat((s) => s.restoreLast);
+
+  useEffect(() => {
+    // Reopen the conversation that was open before the page was reloaded.
+    if (reposLoaded) void restoreLast();
+  }, [reposLoaded, restoreLast]);
 
   useEffect(() => {
     // Saved preferences only after hydration, so the first render matches the server HTML.
