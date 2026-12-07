@@ -5,6 +5,7 @@ import { persist } from "zustand/middleware";
 import type {
   AgentEvent,
   ChatPermissionMode,
+  EffortLevel,
   PermissionRequest,
   ServerMessage,
   SessionHistoryResponse,
@@ -14,6 +15,7 @@ import type {
 import { api, errorMessage } from "@/lib/api";
 import { onServerMessage, onSocketOpen, useConnection } from "./connection";
 import { useSessions } from "./sessions";
+import { useUi } from "./ui";
 
 export type ToolStatus = "running" | "awaiting_permission" | "done" | "error" | "denied";
 
@@ -57,7 +59,11 @@ export interface Conversation {
   permissionMode: ChatPermissionMode;
   pending: PermissionRequest[];
   status: "requesting" | "compacting" | null;
+  /** Concrete model Claude Code reported for the latest turn (from init). */
   model?: string;
+  /** Model and effort chosen for this conversation; null = Claude Code's default. */
+  modelChoice: string | null;
+  effort: EffortLevel | null;
   /** Set by Stop; the next result is shown as "Stopped" rather than an error. */
   stopRequested?: boolean;
   /** Last activity (ms), from Claude's storage or local events. */
@@ -92,10 +98,14 @@ interface ChatState {
   cancel: (sessionId: string) => void;
   respond: (sessionId: string, requestId: string, decision: "allow" | "deny", opts?: { remember?: boolean; message?: string }) => void;
   setPermissionMode: (sessionId: string | null, mode: ChatPermissionMode) => void;
+  /** Change model/effort: for new conversations (sessionId null, saved as a preference) or an existing one. */
+  setModel: (sessionId: string | null, model: string | null, effort: EffortLevel | null) => void;
   select: (sessionId: string | null) => void;
   /** Open a stored session: shows it, reads its transcript, and attaches if it's live. */
   openSession: (repoId: string, summary: SessionSummary) => void;
   loadEarlier: (sessionId: string) => Promise<void>;
+  /** Stop this session's Claude process on the server. History stays on disk. */
+  closeSession: (sessionId: string) => void;
 }
 
 let seq = 0;
@@ -118,6 +128,8 @@ function emptyConversation(sessionId: string, repoId: string, title: string, mod
     permissionMode: mode,
     pending: [],
     status: null,
+    modelChoice: null,
+    effort: null,
     // Started here: there is no earlier transcript to load.
     history: { status: "done", before: null },
   };
@@ -245,6 +257,8 @@ export const useChat = create<ChatState>()(
               ...c,
               state: msg.state,
               permissionMode: msg.permissionMode ?? c.permissionMode,
+              modelChoice: msg.model !== undefined ? msg.model : c.modelChoice,
+              effort: msg.effort !== undefined ? msg.effort : c.effort,
               status: msg.state === "running" ? c.status : null,
               pending: msg.state === "closed" ? [] : c.pending,
             }));
@@ -331,7 +345,8 @@ export const useChat = create<ChatState>()(
         startConversation: (repoId, prompt) => {
           const requestId = crypto.randomUUID();
           const permissionMode = get().newPermissionMode;
-          if (!send({ type: "chat.start", requestId, repoId, prompt, permissionMode })) return false;
+          const { model, effort } = useUi.getState().prefs;
+          if (!send({ type: "chat.start", requestId, repoId, prompt, permissionMode, model: model ?? undefined, effort: effort ?? undefined })) return false;
           set({ pendingStart: { requestId, repoId, prompt, permissionMode }, startError: null });
           return true;
         },
@@ -339,7 +354,17 @@ export const useChat = create<ChatState>()(
         sendMessage: (sessionId, prompt) => {
           const c = get().conversations[sessionId];
           if (!c) return false;
-          return send({ type: "chat.send", requestId: crypto.randomUUID(), sessionId, repoId: c.repoId, prompt, permissionMode: c.permissionMode });
+          return send({
+            type: "chat.send",
+            requestId: crypto.randomUUID(),
+            sessionId,
+            repoId: c.repoId,
+            prompt,
+            permissionMode: c.permissionMode,
+            // Only used if the session has to be reopened; an open session keeps its live model.
+            model: c.modelChoice ?? undefined,
+            effort: c.effort ?? undefined,
+          });
         },
 
         cancel: (sessionId) => {
@@ -356,6 +381,14 @@ export const useChat = create<ChatState>()(
           patch(sessionId, (x) => ({ ...x, permissionMode: mode }));
           // Applies now if the session is open; otherwise it's used when the session resumes.
           if (c.state === "running" || c.state === "idle" || c.state === "starting") send({ type: "chat.setPermissionMode", sessionId, mode });
+        },
+
+        setModel: (sessionId, model, effort) => {
+          if (!sessionId) return useUi.getState().update({ model, effort });
+          const c = get().conversations[sessionId];
+          if (!c) return;
+          patch(sessionId, (x) => ({ ...x, modelChoice: model, effort }));
+          if (c.state === "running" || c.state === "idle" || c.state === "starting") send({ type: "chat.setModel", sessionId, model, effort });
         },
 
         select: (sessionId) => set({ activeId: sessionId, startError: null }),
@@ -395,6 +428,10 @@ export const useChat = create<ChatState>()(
           }
           // If the server still has this session open, re-attach for live events and pending approvals.
           if (summary.live) send({ type: "chat.attach", sessionId });
+        },
+
+        closeSession: (sessionId) => {
+          send({ type: "chat.close", sessionId });
         },
 
         loadEarlier: async (sessionId) => {

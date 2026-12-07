@@ -12,6 +12,8 @@ interface UiState {
   /** Server preferences have been loaded (they win over the local copy). */
   synced: boolean;
   saveError: string | null;
+  /** Apply the browser's saved copy. Call after hydration, never during render. */
+  restoreCached: () => void;
   load: () => Promise<void>;
   update: (patch: Partial<UiPreferences>) => void;
 }
@@ -30,6 +32,11 @@ function apply(p: UiPreferences) {
   const root = document.documentElement;
   root.classList.toggle("dark", p.theme === "dark");
   root.style.setProperty("--ui-font-size", String(p.fontSize));
+  // Panel layout is applied through CSS so server and client render identical markup.
+  root.style.setProperty("--sidebar-w", `${p.sidebarWidth}px`);
+  root.style.setProperty("--explorer-w", `${p.explorerWidth}px`);
+  root.dataset.sidebar = p.showSidebar ? "shown" : "hidden";
+  root.dataset.explorer = p.showExplorer ? "shown" : "hidden";
   try {
     localStorage.setItem(UI_CACHE_KEY, JSON.stringify(p));
   } catch {
@@ -41,9 +48,16 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let pendingPatch: Partial<UiPreferences> = {};
 
 export const useUi = create<UiState>()((set, get) => ({
-  prefs: readCache(),
+  prefs: DEFAULT_UI,
   synced: false,
   saveError: null,
+
+  restoreCached: () => {
+    if (get().synced) return;
+    const prefs = sanitizeUi({ ...readCache(), ...pendingPatch });
+    set({ prefs });
+    apply(prefs);
+  },
 
   load: async () => {
     try {

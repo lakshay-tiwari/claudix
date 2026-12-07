@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
-import { sanitizeUi, type FsFileResponse, type FsListResponse, type FsSearchResponse, type GitStatusResponse, type SettingsResponse, type UiPreferences, type UpdateIgnoredDirsRequest } from "@claudix/shared";
+import { sanitizeUi, type FsFileResponse, type FsListResponse, type FsSearchResponse, type GitStatusResponse, type ListModelsResponse, type SettingsResponse, type UiPreferences, type UpdateIgnoredDirsRequest } from "@claudix/shared";
 import { gitStatus } from "../git";
+import { isAllowedModel, listModels } from "../models";
 import { loadConfig, updateConfig } from "../config";
 import { HttpError } from "../errors";
 import { listDir, readFile, searchFiles } from "../explorer/explorer";
@@ -89,6 +90,14 @@ export async function explorerRoutes(app: FastifyInstance, opts: { hub: WatchHub
     return gitStatus(repo);
   });
 
+  app.get("/models", async (): Promise<ListModelsResponse> => {
+    try {
+      return { models: await listModels() };
+    } catch {
+      throw new HttpError("internal", "Could not read the model list from Claude Code");
+    }
+  });
+
   app.get("/settings", async (): Promise<SettingsResponse> => {
     const c = await loadConfig();
     return { ignoredDirs: c.ignoredDirs, ui: c.ui };
@@ -96,15 +105,18 @@ export async function explorerRoutes(app: FastifyInstance, opts: { hub: WatchHub
 
   app.put<{ Body: Partial<UiPreferences> }>(
     "/settings/ui",
-    { schema: { body: { type: "object", additionalProperties: false, maxProperties: 10, properties: {
+    { schema: { body: { type: "object", additionalProperties: false, maxProperties: 12, properties: {
       theme: { type: "string", enum: ["dark", "light"] },
       fontSize: { type: "number" },
       showSidebar: { type: "boolean" },
       showExplorer: { type: "boolean" },
       sidebarWidth: { type: "number" },
       explorerWidth: { type: "number" },
+      model: { type: ["string", "null"], maxLength: 100 },
+      effort: { type: ["string", "null"], enum: ["low", "medium", "high", "xhigh", "max", null] },
     } } } },
     async (req): Promise<SettingsResponse> => {
+      if (req.body.model && !(await isAllowedModel(req.body.model))) throw new HttpError("bad_request", `Unknown model: ${req.body.model}`);
       // Partial update; out-of-range numbers are clamped.
       const next = await updateConfig((c) => ({ ...c, ui: sanitizeUi({ ...c.ui, ...req.body }, c.ui) }));
       return { ignoredDirs: next.ignoredDirs, ui: next.ui };

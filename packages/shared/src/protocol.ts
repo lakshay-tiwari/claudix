@@ -7,7 +7,7 @@
  */
 
 export const WS_PATH = "/ws";
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Permission modes the UI may choose. Bypass modes are intentionally not offered. */
 export const ALLOWED_PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
@@ -20,9 +20,19 @@ export const MAX_PROMPT_CHARS = 200_000;
 export type ClientMessage =
   | { type: "ping"; id: string }
   /** Start a new conversation. The server picks the Claude session ID and replies with chat.started. */
-  | { type: "chat.start"; requestId: string; repoId: string; prompt: string; permissionMode?: ChatPermissionMode }
+  | { type: "chat.start"; requestId: string; repoId: string; prompt: string; permissionMode?: ChatPermissionMode; model?: string; effort?: EffortLevel }
   /** Follow-up message. If the session isn't open in this server, it is resumed from Claude's storage. */
-  | { type: "chat.send"; requestId: string; sessionId: string; repoId: string; prompt: string; permissionMode?: ChatPermissionMode }
+  | {
+      type: "chat.send";
+      requestId: string;
+      sessionId: string;
+      repoId: string;
+      prompt: string;
+      permissionMode?: ChatPermissionMode;
+      /** Used when the session has to be reopened; an open session keeps its current model. */
+      model?: string;
+      effort?: EffortLevel;
+    }
   /** Stop the current turn. The session stays open for follow-ups. */
   | { type: "chat.cancel"; sessionId: string }
   /** Re-attach to an open session after a reconnect; re-sends pending permission requests. */
@@ -30,6 +40,8 @@ export type ClientMessage =
   /** Close the session's Claude process. History stays on disk and can be resumed. */
   | { type: "chat.close"; sessionId: string }
   | { type: "chat.setPermissionMode"; sessionId: string; mode: ChatPermissionMode }
+  /** Switch an open session's model (null = Claude Code's default) and/or effort for its next turns. */
+  | { type: "chat.setModel"; sessionId: string; model?: string | null; effort?: EffortLevel | null }
   /** Watch these directories (repository-relative) for the file explorer; replaces the previous set. */
   | { type: "fs.watch"; repoId: string; dirs: string[] }
   | { type: "fs.unwatch"; repoId: string }
@@ -55,7 +67,16 @@ export type ServerMessage =
   | { type: "chat.started"; requestId: string; sessionId: string; repoId: string }
   /** Acknowledges chat.send once the prompt is accepted. */
   | { type: "chat.accepted"; requestId: string; sessionId: string }
-  | { type: "chat.state"; sessionId: string; state: SessionState; reason?: string; permissionMode?: ChatPermissionMode }
+  | {
+      type: "chat.state";
+      sessionId: string;
+      state: SessionState;
+      reason?: string;
+      permissionMode?: ChatPermissionMode;
+      /** Model and effort chosen for this session (null = Claude Code's default). */
+      model?: string | null;
+      effort?: EffortLevel | null;
+    }
   | { type: "chat.event"; sessionId: string; event: AgentEvent }
   | ({ type: "permission.request"; sessionId: string } & PermissionRequest)
   | { type: "permission.resolved"; sessionId: string; requestId: string; outcome: "allowed" | "denied" | "cancelled" }
@@ -143,10 +164,21 @@ export const CLIENT_MESSAGE_TYPES: readonly ClientMessage["type"][] = [
   "chat.attach",
   "chat.close",
   "chat.setPermissionMode",
+  "chat.setModel",
   "permission.respond",
   "fs.watch",
   "fs.unwatch",
 ];
+
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+/** Model identifiers look like "opus", "claude-sonnet-5-5" or "claude-opus-4-8[1m]". */
+export function isModelId(v: unknown): v is string {
+  return typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._:\-\[\]]{0,99}$/.test(v);
+}
+const isModelOpt = (v: unknown) => v === undefined || isModelId(v);
+const isEffortOpt = (v: unknown) => v === undefined || (typeof v === "string" && (EFFORT_LEVELS as readonly string[]).includes(v));
 
 export function isClientMessage(value: unknown): value is ClientMessage {
   if (typeof value !== "object" || value === null) return false;
@@ -155,15 +187,19 @@ export function isClientMessage(value: unknown): value is ClientMessage {
     case "ping":
       return isStr(v.id);
     case "chat.start":
-      return isStr(v.requestId) && isStr(v.repoId) && isPrompt(v.prompt) && isMode(v.permissionMode);
+      return isStr(v.requestId) && isStr(v.repoId) && isPrompt(v.prompt) && isMode(v.permissionMode) && isModelOpt(v.model) && isEffortOpt(v.effort);
     case "chat.send":
-      return isStr(v.requestId) && isStr(v.sessionId) && isStr(v.repoId) && isPrompt(v.prompt) && isMode(v.permissionMode);
+      return (
+        isStr(v.requestId) && isStr(v.sessionId) && isStr(v.repoId) && isPrompt(v.prompt) && isMode(v.permissionMode) && isModelOpt(v.model) && isEffortOpt(v.effort)
+      );
     case "chat.cancel":
     case "chat.attach":
     case "chat.close":
       return isStr(v.sessionId);
     case "chat.setPermissionMode":
       return isStr(v.sessionId) && v.mode !== undefined && isMode(v.mode);
+    case "chat.setModel":
+      return isStr(v.sessionId) && (v.model === null || isModelOpt(v.model)) && (v.effort === null || isEffortOpt(v.effort)) && (v.model !== undefined || v.effort !== undefined);
     case "fs.watch":
       return isStr(v.repoId) && Array.isArray(v.dirs) && v.dirs.length <= 1000 && v.dirs.every(isStr);
     case "fs.unwatch":

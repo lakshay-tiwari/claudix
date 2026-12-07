@@ -108,11 +108,11 @@ export function createWsServer(log: FastifyBaseLogger, registry: Registry, hub: 
         client.send({ type: "pong", id: msg.id, serverTime: Date.now() });
         return;
       case "chat.start": {
-        await registry.start(client, msg.requestId, msg.repoId, msg.prompt, msg.permissionMode);
+        await registry.start(client, msg.requestId, msg.repoId, msg.prompt, msg.permissionMode, { model: msg.model, effort: msg.effort });
         return;
       }
       case "chat.send": {
-        const run = await registry.send(client, msg.sessionId, msg.repoId, msg.prompt, msg.permissionMode);
+        const run = await registry.send(client, msg.sessionId, msg.repoId, msg.prompt, msg.permissionMode, { model: msg.model, effort: msg.effort });
         client.send({ type: "chat.accepted", requestId: msg.requestId, sessionId: run.sessionId });
         return;
       }
@@ -127,6 +127,9 @@ export function createWsServer(log: FastifyBaseLogger, registry: Registry, hub: 
         return;
       case "chat.setPermissionMode":
         await registry.get(msg.sessionId).setPermissionMode(msg.mode);
+        return;
+      case "chat.setModel":
+        await registry.setModel(msg.sessionId, msg.model, msg.effort);
         return;
       case "fs.watch":
         await hub.setDirs(client, msg.repoId, msg.dirs);

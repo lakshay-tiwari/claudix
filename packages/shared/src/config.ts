@@ -1,3 +1,4 @@
+import { EFFORT_LEVELS, isModelId, type EffortLevel } from "./protocol";
 /** Shape of ~/.claudix/config.json. Owned by the server; the web app reads it over HTTP. */
 export interface Repository {
   /** Application-generated UUID. */
@@ -17,6 +18,10 @@ export interface UiPreferences {
   /** Panel widths in px. */
   sidebarWidth: number;
   explorerWidth: number;
+  /** Model for new conversations; null = Claude Code's default. */
+  model: string | null;
+  /** Effort for new conversations; null = the model's default. */
+  effort: EffortLevel | null;
 }
 
 export const DEFAULT_UI: UiPreferences = {
@@ -26,6 +31,8 @@ export const DEFAULT_UI: UiPreferences = {
   showExplorer: true,
   sidebarWidth: 264,
   explorerWidth: 300,
+  model: null,
+  effort: null,
 };
 
 export const UI_LIMITS = {
@@ -50,6 +57,8 @@ export function sanitizeUi(input: unknown, base: UiPreferences = DEFAULT_UI): Ui
     showExplorer: bool("showExplorer"),
     sidebarWidth: num("sidebarWidth"),
     explorerWidth: num("explorerWidth"),
+    model: r.model === null ? null : isModelId(r.model) ? r.model : base.model,
+    effort: r.effort === null ? null : typeof r.effort === "string" && (EFFORT_LEVELS as readonly string[]).includes(r.effort) ? (r.effort as EffortLevel) : base.effort,
   };
 }
 

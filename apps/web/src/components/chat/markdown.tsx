@@ -59,9 +59,9 @@ const components: Components = {
 const rehypePlugins: NonNullable<Parameters<typeof ReactMarkdown>[0]["rehypePlugins"]> = [[rehypeHighlight, { detect: false, languages: common }]];
 
 /** Assistant text. Raw HTML in the markdown is not rendered (react-markdown default). */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, serif }: { text: string; serif?: boolean }) {
   return (
-    <div className="md">
+    <div className={serif ? "md md-serif" : "md"}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={rehypePlugins} components={components}>
         {text}
       </ReactMarkdown>

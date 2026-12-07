@@ -14,14 +14,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { FastifyBaseLogger } from "fastify";
-import type {
-  AgentEvent,
-  ChatPermissionMode,
-  PermissionRequest,
-  Repository,
-  ServerMessage,
-  SessionState,
-} from "@claudix/shared";
+import type { AgentEvent, ChatPermissionMode, PermissionRequest, Repository, ServerMessage, SessionState, EffortLevel } from "@claudix/shared";
 import { InputQueue } from "./input-queue";
 import { Normalizer } from "./normalize";
 
@@ -55,6 +48,9 @@ export class SessionRun {
   readonly repo: Repository;
   state: SessionState = "starting";
   permissionMode: ChatPermissionMode;
+  /** Chosen model and effort; null = Claude Code's default. */
+  model: string | null;
+  effort: EffortLevel | null;
 
   private q: Query | null = null;
   private readonly input = new InputQueue<SDKUserMessage>();
@@ -72,6 +68,8 @@ export class SessionRun {
       repo: Repository;
       resume: boolean;
       permissionMode: ChatPermissionMode;
+      model?: string;
+      effort?: EffortLevel;
       log: FastifyBaseLogger;
       onClosed: (run: SessionRun) => void;
     },
@@ -79,6 +77,8 @@ export class SessionRun {
     this.sessionId = opts.sessionId;
     this.repo = opts.repo;
     this.permissionMode = opts.permissionMode;
+    this.model = opts.model ?? null;
+    this.effort = opts.effort ?? null;
   }
 
   get busy(): boolean {
@@ -97,6 +97,8 @@ export class SessionRun {
         // settingSources omitted: loads user/project/local settings (incl. CLAUDE.md and
         // the user's own allow/deny rules), matching the Claude Code CLI.
         permissionMode: this.permissionMode,
+        ...(this.model ? { model: this.model } : {}),
+        ...(this.effort ? { effort: this.effort } : {}),
         canUseTool: this.canUseTool,
         stderr: (data) => this.opts.log.debug({ sessionId: this.sessionId, stderr: data.trimEnd() }, "claude stderr"),
       },
@@ -136,7 +138,15 @@ export class SessionRun {
   }
 
   private stateMessage(reason?: string): ServerMessage {
-    return { type: "chat.state", sessionId: this.sessionId, state: this.state, reason, permissionMode: this.permissionMode };
+    return {
+      type: "chat.state",
+      sessionId: this.sessionId,
+      state: this.state,
+      reason,
+      permissionMode: this.permissionMode,
+      model: this.model,
+      effort: this.effort,
+    };
   }
 
   private setState(state: SessionState, reason?: string): void {
@@ -180,6 +190,21 @@ export class SessionRun {
     const res = await this.q.setPermissionMode(mode);
     const effective = (res as { mode?: string } | undefined)?.mode;
     this.permissionMode = (effective as ChatPermissionMode | undefined) ?? mode;
+    this.broadcast(this.stateMessage());
+  }
+
+  /** Change model and/or effort for the following turns (undefined = leave as is, null = default). */
+  async setModel(model: string | null | undefined, effort: EffortLevel | null | undefined): Promise<void> {
+    if (!this.q || this.state === "closed") return;
+    if (model !== undefined) {
+      await this.q.setModel(model ?? undefined);
+      this.model = model;
+    }
+    if (effort !== undefined) {
+      // Session-scoped flag layer only: doesn't touch the user's settings files.
+      await this.q.applyFlagSettings({ effortLevel: effort });
+      this.effort = effort;
+    }
     this.broadcast(this.stateMessage());
   }
 

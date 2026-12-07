@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Loader2, MessageSquare, ShieldQuestion } from "lucide-react";
+import { Loader2, ShieldQuestion } from "lucide-react";
 import type { SessionSummary } from "@claudix/shared";
 import { fullTimestamp, relativeTime } from "@/lib/time";
 import { useChat } from "@/store/chat";
@@ -60,7 +60,7 @@ export function SessionList({ repoId, query = "" }: { repoId: string; query?: st
         const live = conv?.state && conv.state !== "unknown" && conv.state !== "closed" ? conv.state : (row.summary?.live ?? null);
         const needsApproval = (conv?.pending.length ?? 0) > 0;
         return (
-          <li key={row.sessionId}>
+          <li key={row.sessionId} className="group/row">
             <button
               type="button"
               onClick={() => {
@@ -70,7 +70,7 @@ export function SessionList({ repoId, query = "" }: { repoId: string; query?: st
               }}
               title={`${row.title}\nSession ${row.sessionId}\n${fullTimestamp(row.lastModified)}`}
               aria-current={active ? "true" : undefined}
-              className={`relative flex w-full items-center gap-2 rounded-md py-1 pr-2 pl-7 text-left text-[13px] transition-colors ${
+              className={`relative flex w-full items-center gap-2 rounded-lg py-1.5 pr-2 pl-7 text-left text-[14px] transition-colors ${
                 active
                   ? "bg-sidebar-accent text-foreground before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r-full before:bg-brand"
                   : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
@@ -79,12 +79,14 @@ export function SessionList({ repoId, query = "" }: { repoId: string; query?: st
               {needsApproval ? (
                 <ShieldQuestion className="size-3.5 shrink-0 text-warn" aria-label="Needs approval" />
               ) : live === "running" || live === "starting" ? (
-                <Loader2 className="size-3.5 shrink-0 animate-spin" aria-label="Working" />
+                <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-label="Working" />
               ) : (
-                <MessageSquare className={`size-3.5 shrink-0 ${live ? "text-ok" : ""}`} aria-label={live ? "Open" : undefined} />
+                <span className="flex size-3.5 shrink-0 items-center justify-center" aria-label={live ? "Open" : undefined}>
+                  <span className={`size-1.5 rounded-full ${live ? "bg-ok" : "border border-muted-foreground/50"}`} />
+                </span>
               )}
               <span className="min-w-0 flex-1 truncate">{row.title}</span>
-              <span className="shrink-0 text-[11px] text-muted-foreground/70 tabular-nums">{relativeTime(row.lastModified)}</span>
+              <span className="shrink-0 text-[11px] text-muted-foreground/60 tabular-nums">{relativeTime(row.lastModified)}</span>
             </button>
           </li>
         );

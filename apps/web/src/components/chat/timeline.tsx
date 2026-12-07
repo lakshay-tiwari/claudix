@@ -96,14 +96,14 @@ export function Timeline({ conversation, repoPath }: { conversation: Conversatio
           switch (item.kind) {
             case "user":
               return (
-                <div key={item.id} className="ml-auto max-w-[85%] rounded-xl rounded-br-sm bg-muted px-3.5 py-2 text-sm whitespace-pre-wrap animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
+                <div key={item.id} className="ml-auto max-w-[85%] rounded-2xl bg-user-bubble px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap animate-in fade-in-0 slide-in-from-bottom-1 duration-200">
                   {item.text}
                 </div>
               );
             case "text":
               return (
                 <div key={item.id} className={`text-sm leading-relaxed ${item.parent ? "ml-6 text-muted-foreground" : ""}`}>
-                  <Markdown text={item.text} />
+                  <Markdown text={item.text} serif={!item.parent} />
                 </div>
               );
             case "tool":

@@ -16,6 +16,9 @@ interface ReposState {
   add: (req: AddRepositoryRequest) => Promise<Repository>;
   remove: (id: string) => Promise<void>;
   select: (id: string | null) => void;
+  /** The "add repository" folder picker (opened from the sidebar nav or the section header). */
+  pickerOpen: boolean;
+  setPickerOpen: (open: boolean) => void;
 }
 
 export const useRepos = create<ReposState>()(
@@ -61,6 +64,8 @@ export const useRepos = create<ReposState>()(
       },
 
       select: (id) => set({ activeRepoId: id }),
+      pickerOpen: false,
+      setPickerOpen: (open) => set({ pickerOpen: open }),
     }),
     { name: "claudix.repos", partialize: (s) => ({ activeRepoId: s.activeRepoId }) },
   ),

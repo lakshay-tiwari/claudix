@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, ChevronRight, FolderGit2, Plus, SquarePen, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, FolderGit2, Plus, SquarePen, X } from "lucide-react";
 import type { RepositoryWithStatus } from "@claudix/shared";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,7 +25,9 @@ export function RepoList({ query = "" }: { query?: string }) {
   const { repositories, loaded, loadError, activeRepoId, load, select, remove } = useRepos();
   const { expanded, setExpanded, load: loadSessions } = useSessions();
   const startNew = useChat((s) => s.select);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const pickerOpen = useRepos((s) => s.pickerOpen);
+  const setPickerOpen = useRepos((s) => s.setPickerOpen);
+  const [sectionOpen, setSectionOpen] = useState(true);
   const [pendingRemove, setPendingRemove] = useState<RepositoryWithStatus | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
@@ -62,14 +64,21 @@ export function RepoList({ query = "" }: { query?: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center justify-between pt-2 pr-2 pb-1 pl-3">
-        <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">Repositories</span>
+      <div className="flex items-center justify-between pt-3 pr-2 pb-1 pl-3.5">
+        <button
+          type="button"
+          onClick={() => setSectionOpen((o) => !o)}
+          aria-expanded={sectionOpen}
+          className="flex items-center gap-1 text-[13px] font-medium text-foreground/85 hover:text-foreground"
+        >
+          Repositories <ChevronDown className={`size-3.5 transition-transform ${sectionOpen ? "" : "-rotate-90"}`} />
+        </button>
         <Button size="icon-xs" variant="ghost" aria-label="Add repository" onClick={() => setPickerOpen(true)}>
           <Plus />
         </Button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+      <div className={`min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${sectionOpen ? "" : "hidden"}`}>
         {!loaded ? null : loadError ? (
           <p className="px-2 py-1 text-xs text-destructive">{loadError}</p>
         ) : repositories.length === 0 ? (
@@ -106,7 +115,7 @@ export function RepoList({ query = "" }: { query?: string }) {
                       }}
                       aria-expanded={open}
                       title={repo.path}
-                      className={`flex w-full items-center gap-1.5 rounded-md py-1.5 pr-14 pl-1 text-left text-sm transition-colors ${
+                      className={`flex w-full items-center gap-2 rounded-lg py-1.5 pr-14 pl-1.5 text-left text-[14px] transition-colors ${
                         active ? "text-foreground" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
                       }`}
                     >

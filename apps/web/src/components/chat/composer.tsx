@@ -1,15 +1,21 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { forwardRef, useImperativeHandle, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp, Square } from "lucide-react";
-import type { ChatPermissionMode } from "@claudix/shared";
+import type { ChatPermissionMode, EffortLevel } from "@claudix/shared";
 import { Button } from "@/components/ui/button";
+import { ModelPicker } from "./model-picker";
 
 const MODES: { value: ChatPermissionMode; label: string; hint: string }[] = [
-  { value: "default", label: "Ask before changes", hint: "Claude asks before editing files or running commands" },
-  { value: "acceptEdits", label: "Auto-accept edits", hint: "File edits are applied without asking; commands still ask" },
-  { value: "plan", label: "Plan only", hint: "Claude explores and proposes a plan without changing anything" },
+  { value: "default", label: "Ask", hint: "Claude asks before editing files or running commands" },
+  { value: "acceptEdits", label: "Auto-edit", hint: "File edits are applied without asking; commands still ask" },
+  { value: "plan", label: "Plan", hint: "Claude explores and proposes a plan without changing anything" },
 ];
+
+export interface ComposerHandle {
+  /** Replace the draft and focus the input (used by the suggestion chips). */
+  fill: (text: string) => void;
+}
 
 interface Props {
   placeholder: string;
@@ -18,14 +24,40 @@ interface Props {
   disabledReason?: string;
   mode: ChatPermissionMode;
   onModeChange: (mode: ChatPermissionMode) => void;
+  model: string | null;
+  effort: EffortLevel | null;
+  onModelChange: (model: string | null, effort: EffortLevel | null) => void;
   onSubmit: (text: string) => boolean;
   onStop?: () => void;
+  /** Larger, centred variant for the start screen. */
+  hero?: boolean;
 }
 
-export function Composer({ placeholder, running, disabled, disabledReason, mode, onModeChange, onSubmit, onStop }: Props) {
+export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
+  { placeholder, running, disabled, disabledReason, mode, onModeChange, model, effort, onModelChange, onSubmit, onStop, hero },
+  handle,
+) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
   const canSend = !disabled && !running && text.trim().length > 0;
+
+  const resize = (el: HTMLTextAreaElement) => {
+    el.style.height = "";
+    el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
+  };
+
+  useImperativeHandle(handle, () => ({
+    fill: (t) => {
+      setText(t);
+      requestAnimationFrame(() => {
+        const el = ref.current;
+        if (!el) return;
+        resize(el);
+        el.focus();
+        el.setSelectionRange(t.length, t.length);
+      });
+    },
+  }));
 
   function submit() {
     if (!canSend) return;
@@ -43,49 +75,60 @@ export function Composer({ placeholder, running, disabled, disabledReason, mode,
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-6 pb-5">
-      <div className="rounded-xl border bg-card shadow-xs transition-[border-color,box-shadow] focus-within:border-ring/60 focus-within:shadow-sm">
+    <div className={hero ? "w-full" : "mx-auto w-full max-w-3xl px-6 pb-4"}>
+      <div className="rounded-2xl border bg-composer shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_16px_rgb(0_0_0/0.06)] transition-[border-color,box-shadow] focus-within:border-ring/60 dark:shadow-[0_4px_20px_rgb(0_0_0/0.25)]">
         <textarea
           ref={ref}
           value={text}
-          rows={2}
+          rows={hero ? 2 : 1}
           placeholder={disabled && disabledReason ? disabledReason : placeholder}
           disabled={disabled}
           onChange={(e) => {
             setText(e.target.value);
-            e.target.style.height = "";
-            e.target.style.height = `${Math.min(e.target.scrollHeight, 280)}px`;
+            resize(e.target);
           }}
           onKeyDown={onKeyDown}
           aria-label="Message"
-          className="block max-h-[280px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-60"
+          className={`block max-h-80 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 outline-none placeholder:text-muted-foreground disabled:opacity-60 ${hero ? "min-h-14 text-[15px]" : "text-[15px]"}`}
         />
-        <div className="flex items-center justify-between px-2 pb-2">
-          <select
-            value={mode}
-            onChange={(e) => onModeChange(e.target.value as ChatPermissionMode)}
-            title={MODES.find((m) => m.value === mode)?.hint}
-            aria-label="Permission mode"
-            className="rounded-md bg-transparent px-1.5 py-1 text-xs text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
+        <div className="flex items-center gap-2 px-2.5 pt-1 pb-2.5">
+          <div role="radiogroup" aria-label="Permission mode" className="flex items-center rounded-lg border p-0.5">
             {MODES.map((m) => (
-              <option key={m.value} value={m.value} className="bg-popover text-popover-foreground">
+              <button
+                key={m.value}
+                type="button"
+                role="radio"
+                aria-checked={mode === m.value}
+                title={m.hint}
+                onClick={() => onModeChange(m.value)}
+                className={`rounded-md px-2.5 py-1 text-[13px] transition-colors ${
+                  mode === m.value ? "bg-muted text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
                 {m.label}
-              </option>
+              </button>
             ))}
-          </select>
-          {running ? (
-            <Button size="icon-sm" variant="secondary" onClick={onStop} aria-label="Stop">
-              <Square className="fill-current" />
-            </Button>
-          ) : (
-            <Button size="icon-sm" onClick={submit} disabled={!canSend} aria-label="Send">
-              <ArrowUp />
-            </Button>
-          )}
+          </div>
+          <div className="ml-auto flex items-center gap-1.5">
+            <ModelPicker model={model} effort={effort} onChange={onModelChange} />
+            {running ? (
+              <Button size="icon-sm" variant="secondary" className="size-8 rounded-lg" onClick={onStop} aria-label="Stop">
+                <Square className="fill-current" />
+              </Button>
+            ) : (
+              <Button
+                size="icon-sm"
+                onClick={submit}
+                disabled={!canSend}
+                aria-label="Send"
+                className="size-8 rounded-lg bg-brand text-white hover:bg-brand/90 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+              >
+                <ArrowUp />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
-      <p className="mt-1.5 text-center text-[11px] text-muted-foreground/70">Enter to send · Shift+Enter for a new line</p>
     </div>
   );
-}
+});

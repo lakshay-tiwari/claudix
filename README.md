@@ -141,13 +141,35 @@ repository's folder.
 
 Three panels: **sidebar** (left), **chat** (centre) and **files** (right).
 
-- **Sidebar:** *New conversation* (in the selected repository), *Search
-  conversations* (filters titles, first prompts and session IDs across every
-  repository), the repository list with each repository's history, and the
+- **Sidebar:** *New chat* (in the selected repository), *Search* (filters
+  titles, first prompts and session IDs across every repository), *Add
+  repository*, the repository list with each repository's chats, and the
   connection status and settings at the bottom.
-- **Chat:** markdown with syntax-highlighted code blocks (copy button on
-  hover), streaming replies, the tool timeline, permission cards and the
-  composer.
+- **Start screen:** a greeting, the composer and quick-start suggestions
+  (Explain, Find bugs, Write tests, Review changes, Plan a feature) that fill
+  in the prompt for you to edit. The pill at the top shows the repository and
+  its git branch.
+- **Chat:** markdown (Claude's prose in a serif face) with syntax-highlighted
+  code blocks (copy button on hover), streaming replies, the tool timeline,
+  permission cards and the composer. The composer holds the permission mode
+  (Ask / Auto-edit / Plan) and the model picker.
+
+### Models
+
+The model picker in the composer lists the models your Claude Code login
+offers (read from the Agent SDK's `supportedModels()`), such as Default,
+Opus, Fable, Sonnet and Haiku, with older versions under *More models*, plus a
+*Effort* submenu (Model default, Low, Medium, High, Extra, Max) for models that
+support it.
+
+- On the start screen it sets the default for new chats, saved in
+  `~/.claudix/config.json` (`ui.model`, `ui.effort`; `null` means Claude
+  Code's own default).
+- In a conversation it switches that conversation's model and effort for the
+  following turns (`setModel()` and a session-scoped effort setting; your
+  Claude Code settings files are not changed). If the conversation isn't
+  open, the choice is applied when it resumes.
+- The server only accepts models that Claude Code lists for your account.
 - **Files panel:** two tabs. *Files* is the explorer below. *Changes* shows the
   repository's `git status` (branch, modified/added/deleted/renamed/untracked
   files) and, above it, the files Claude edited in the current conversation.
@@ -171,6 +193,33 @@ Drag a panel's inner edge to resize it (double-click the edge to reset).
 Preferences are saved in the `ui` section of `~/.claudix/config.json`, so they
 survive clearing the browser. A copy in `localStorage` is applied before the
 page paints, which avoids a flash of the wrong theme.
+
+## Continuing a conversation in the terminal
+
+Every conversation is an ordinary Claude Code session, stored in
+`~/.claude/projects`, so you can continue it in a terminal. Click **Terminal**
+in the chat header: it shows (and copies) the exact command, for example
+
+```sh
+cd /path/to/repo && claude --resume 61ff901e-dc70-44c8-b9af-7ed053b095d6
+```
+
+This resumes the same session ID in the same directory with the full context.
+If the conversation is still open in Claudix, the dialog offers to close it
+there first, so two Claude processes never write to the same session. When
+you come back, the terminal's turns appear in Claudix's history and sending a
+message continues from where the terminal left off.
+
+**Known limitation: website conversations are not listed in the interactive
+`claude --resume` picker.** Claudix runs Claude through the Agent SDK, which
+starts the CLI in non-interactive (stream-json) mode. Claude Code tags those
+transcripts with `"entrypoint": "sdk-cli"` and deliberately hides SDK and
+headless sessions from the terminal picker (the SDK documents this as
+`listSessions({ includeProgrammatic: false })`, "for parity with terminal
+`/resume`"). The CLI forces this tag in non-interactive mode, so no SDK option
+or environment variable changes it, and Claudix does not edit Claude's
+transcripts or internal files. Resuming by ID, as above, works normally.
+(Verified with Claude Code 2.1.337 and Agent SDK 0.3.337.)
 
 ## File explorer
 
@@ -260,11 +309,17 @@ Errors are always `{ error: <code>, message }` (`packages/shared/src/api.ts`).
 - `GET /repos/:id/git/status` returns `{ git, branch, files: [{ path, from?,
   code, kind, staged }], truncated }` (read-only `git status`; `git: false`
   outside a work tree).
+- `GET /models` returns `{ models: [{ value, resolvedModel, displayName,
+  description, efforts }] }` (cached for 10 minutes).
 - `GET /settings` returns `{ ignoredDirs, ui }`. `PUT /settings/ignored-dirs`
   (`{ ignoredDirs: string[] }`, plain folder names only) changes the ignored
   folders. `PUT /settings/ui` takes any subset of `{ theme, fontSize,
-  showSidebar, showExplorer, sidebarWidth, explorerWidth }`; numbers are
-  clamped to their allowed ranges.
+  showSidebar, showExplorer, sidebarWidth, explorerWidth, model, effort }`;
+  numbers are clamped to their allowed ranges and `model` must be one Claude
+  Code lists.
+- WebSocket: `chat.start` and `chat.send` accept optional `model` and
+  `effort`; `chat.setModel { sessionId, model?, effort? }` switches an open
+  session; `chat.state` reports the session's `model` and `effort`.
 - WebSocket: `fs.watch { repoId, dirs }` sets the watched folders for this
   connection, `fs.unwatch { repoId }` stops watching, and the server pushes
   batched `fs.changed { repoId, changes: [{ event, path }] }`.

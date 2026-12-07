@@ -141,6 +141,21 @@ export interface SettingsResponse {
   ui: import("./config").UiPreferences;
 }
 
+export interface ModelOption {
+  /** Value to pass as `model` ("default", "opus", "claude-sonnet-5", …). */
+  value: string;
+  /** Concrete model ID an alias resolves to. */
+  resolvedModel?: string;
+  displayName: string;
+  description: string;
+  /** Effort levels the model supports; empty when effort isn't configurable. */
+  efforts: import("./protocol").EffortLevel[];
+}
+
+export interface ListModelsResponse {
+  models: ModelOption[];
+}
+
 export interface GitFileStatus {
   /** Repository-relative path (the new path for renames). */
   path: string;

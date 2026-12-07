@@ -5,10 +5,13 @@
  */
 import { randomUUID } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
-import type { ChatPermissionMode, ErrorCode, Repository } from "@claudix/shared";
+import type { ChatPermissionMode, ErrorCode, Repository, EffortLevel } from "@claudix/shared";
 import { HttpError } from "../errors";
 import { resolveRepository } from "../repos";
 import { verifySessionRepo as verifyRecordedRepo } from "../sessions";
+import { isAllowedModel } from "../models";
+
+type ModelChoice = { model?: string; effort?: EffortLevel };
 import { BusyError, SessionRun, type Client } from "./session-run";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,12 +30,14 @@ export function createRegistry(log: FastifyBaseLogger) {
   /** Resumes in progress, so concurrent sends for one session share a single process. */
   const opening = new Map<string, Promise<SessionRun>>();
 
-  function newRun(sessionId: string, repo: Repository, resume: boolean, permissionMode: ChatPermissionMode): SessionRun {
+  function newRun(sessionId: string, repo: Repository, resume: boolean, permissionMode: ChatPermissionMode, choice: ModelChoice): SessionRun {
     const run = new SessionRun({
       sessionId,
       repo,
       resume,
       permissionMode,
+      model: choice.model,
+      effort: choice.effort,
       log,
       onClosed: (r) => {
         if (runs.get(r.sessionId) === r) runs.delete(r.sessionId);
@@ -61,9 +66,14 @@ export function createRegistry(log: FastifyBaseLogger) {
     }
   }
 
-  async function start(client: Client, requestId: string, repoId: string, prompt: string, mode: ChatPermissionMode = "default") {
+  async function checkModel(choice: ModelChoice): Promise<void> {
+    if (choice.model && !(await isAllowedModel(choice.model))) throw new ChatError("bad_request", `Unknown model: ${choice.model}`);
+  }
+
+  async function start(client: Client, requestId: string, repoId: string, prompt: string, mode: ChatPermissionMode = "default", choice: ModelChoice = {}) {
     const repo = await repoOrThrow(repoId);
-    const run = newRun(randomUUID(), repo, false, mode);
+    await checkModel(choice);
+    const run = newRun(randomUUID(), repo, false, mode, choice);
     // Announce the session before any of its events, so the browser can file them.
     client.send({ type: "chat.started", requestId, sessionId: run.sessionId, repoId });
     run.attach(client);
@@ -72,8 +82,16 @@ export function createRegistry(log: FastifyBaseLogger) {
     return run;
   }
 
-  async function send(client: Client, sessionId: string, repoId: string, prompt: string, mode: ChatPermissionMode = "default") {
+  async function send(
+    client: Client,
+    sessionId: string,
+    repoId: string,
+    prompt: string,
+    mode: ChatPermissionMode = "default",
+    choice: ModelChoice = {},
+  ) {
     if (!UUID_RE.test(sessionId)) throw new ChatError("bad_request", "Invalid session ID");
+    await checkModel(choice);
     let run = runs.get(sessionId);
     if (!run) {
       let pending = opening.get(sessionId);
@@ -83,7 +101,7 @@ export function createRegistry(log: FastifyBaseLogger) {
           await verifySessionRepo(sessionId, repo);
           const existing = runs.get(sessionId);
           if (existing) return existing;
-          const r = newRun(sessionId, repo, true, mode);
+          const r = newRun(sessionId, repo, true, mode, choice);
           r.start();
           return r;
         })().finally(() => opening.delete(sessionId));
@@ -123,7 +141,12 @@ export function createRegistry(log: FastifyBaseLogger) {
     return state && state !== "closed" ? state : null;
   }
 
-  return { start, send, get, detachClient, closeAll, liveState, size: () => runs.size };
+  async function setModel(sessionId: string, model: string | null | undefined, effort: EffortLevel | null | undefined) {
+    if (model) await checkModel({ model });
+    await get(sessionId).setModel(model, effort);
+  }
+
+  return { start, send, setModel, get, detachClient, closeAll, liveState, size: () => runs.size };
 }
 
 export type Registry = ReturnType<typeof createRegistry>;
