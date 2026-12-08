@@ -87,6 +87,14 @@ export interface SessionHistoryResponse {
   total: number;
   /** Pass as `before` to load the previous page; null when this page starts at the beginning. */
   before: number | null;
+  /** The user's prompts in the messages before this page (not loaded yet), oldest first. */
+  earlierPrompts: EarlierPrompt[];
+}
+
+export interface EarlierPrompt {
+  /** Transcript message index; load pages until `before` <= this to show it. */
+  index: number;
+  text: string;
 }
 
 // ── File explorer ───────────────────────────────────────────

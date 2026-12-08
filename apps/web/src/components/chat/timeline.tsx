@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useChat, type Conversation } from "@/store/chat";
 import { Markdown } from "./markdown";
 import { PermissionCard } from "./permission-card";
-import { PromptNavigator } from "./prompt-navigator";
+import { PromptNavigator, type NavPrompt } from "./prompt-navigator";
 import { ToolCall } from "./tool-call";
 
 const NOTICE_ICON = {
@@ -43,12 +43,25 @@ export function Timeline({ conversation, repoPath }: { conversation: Conversatio
   }, [items, pending]);
 
   const working = state === "running" && pending.length === 0;
-  const prompts = useMemo(() => items.flatMap((i) => (i.kind === "user" ? [{ id: i.id, text: i.text }] : [])), [items]);
+  // Prompts not loaded yet come first, so the navigator always lists the whole conversation.
+  const earlier = history.earlierPrompts;
+  const prompts = useMemo<NavPrompt[]>(
+    () => [
+      ...(earlier ?? []).map((p) => ({ id: `earlier:${p.index}`, text: p.text, loadIndex: p.index })),
+      ...items.flatMap((i) => (i.kind === "user" ? [{ id: i.id, text: i.text }] : [])),
+    ],
+    [earlier, items],
+  );
+  const loadUntil = useChat((s) => s.loadUntil);
+  const loadPrompt = async (index: number) => {
+    pinned.current = false;
+    await loadUntil(conversation.sessionId, index);
+  };
   const lastIsStreamingText = items.at(-1)?.kind === "text" && (items.at(-1) as { streaming?: boolean }).streaming;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <PromptNavigator prompts={prompts} scroller={scroller} />
+      <PromptNavigator prompts={prompts} scroller={scroller} onLoad={loadPrompt} />
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-2.5 px-6 pt-6 pb-8">
           {history.before !== null && history.status === "done" && (

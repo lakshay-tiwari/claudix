@@ -11,6 +11,7 @@ import {
   type PermissionResult,
   type PermissionUpdate,
   type Query,
+  type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { FastifyBaseLogger } from "fastify";
@@ -30,9 +31,33 @@ const IDLE_CLOSE_MS = 15 * 60_000;
 /** If an interrupt produces no result in time, stop waiting and close. */
 const INTERRUPT_TIMEOUT_MS = 15_000;
 
+/** Readable form of a "don't ask again" suggestion, e.g. "Bash(npm test:*)". */
+function describeUpdate(u: PermissionUpdate): string[] {
+  switch (u.type) {
+    case "addRules":
+    case "replaceRules":
+      return u.behavior === "allow" ? u.rules.map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)) : [];
+    case "addDirectories":
+      return u.directories.map((d) => `access to ${d}`);
+    case "setMode":
+      return [u.mode === "acceptEdits" ? "auto-accept edits" : `${u.mode} mode`];
+    default:
+      return [];
+  }
+}
+
+const WHERE: Partial<Record<PermissionUpdate["destination"], string>> = {
+  localSettings: "this project, on this computer (.claude/settings.local.json)",
+  projectSettings: "this project (.claude/settings.json)",
+  userSettings: "all your projects (~/.claude/settings.json)",
+};
+
 interface Pending {
   request: PermissionRequest;
   input: Record<string, unknown>;
+  /** Claude Code's suggestions, unchanged: what "Always allow" applies (it saves them, as in the terminal). */
+  suggestions: PermissionUpdate[];
+  /** The same rules limited to this conversation. */
   sessionSuggestions: PermissionUpdate[];
   settle: (result: PermissionResult, outcome: "allowed" | "denied" | "cancelled") => void;
 }
@@ -58,6 +83,8 @@ export class SessionRun {
   private readonly clients = new Set<Client>();
   private readonly pending = new Map<string, Pending>();
   private turnActive = false;
+  /** Background work Claude Code started (shell commands, subagents) that hasn't finished yet. */
+  private readonly backgroundTasks = new Set<string>();
   private graceTimer: NodeJS.Timeout | null = null;
   private idleTimer: NodeJS.Timeout | null = null;
   private interruptTimer: NodeJS.Timeout | null = null;
@@ -120,7 +147,43 @@ export class SessionRun {
 
   detach(client: Client): void {
     if (!this.clients.delete(client) || this.clients.size > 0 || this.state === "closed") return;
-    // Keep the process (and any pending permission prompt) briefly so a reload can re-attach.
+    // Work in progress keeps going without a browser (like the terminal): Claude finishes the turn
+    // and its background tasks, and a prompt waiting for approval stays open until someone returns.
+    if (this.working) return;
+    this.scheduleDetachedClose();
+  }
+
+  /** A turn is running or background work Claude started is still going. */
+  private get working(): boolean {
+    return this.turnActive || this.backgroundTasks.size > 0;
+  }
+
+  /** Track background tasks, and turns Claude Code starts by itself (e.g. when a background task finishes). */
+  private track(message: SDKMessage): void {
+    if (message.type === "system") {
+      if (message.subtype === "task_started" && !message.ambient) this.backgroundTasks.add(message.task_id);
+      else if (message.subtype === "task_notification") this.backgroundTasks.delete(message.task_id);
+      else if (message.subtype === "task_updated" && ["completed", "failed", "killed"].includes(message.patch.status ?? "")) {
+        this.backgroundTasks.delete(message.task_id);
+      } else return;
+      if (!this.working) this.whenIdle();
+      return;
+    }
+    // Main-thread output while no turn is open: Claude Code continued on its own.
+    if (!this.turnActive && (message.type === "assistant" || message.type === "stream_event") && !message.parent_tool_use_id) {
+      this.turnActive = true;
+      this.clearIdle();
+      if (this.graceTimer) {
+        clearTimeout(this.graceTimer);
+        this.graceTimer = null;
+      }
+      this.setState("running");
+    }
+  }
+
+  /** With nobody watching and nothing running, close the process after a short grace period (history stays on disk). */
+  private scheduleDetachedClose(): void {
+    if (this.graceTimer) clearTimeout(this.graceTimer);
     this.graceTimer = setTimeout(() => this.close("No browser attached"), DETACHED_GRACE_MS);
     this.graceTimer.unref();
   }
@@ -212,6 +275,7 @@ export class SessionRun {
     let failure: string | undefined;
     try {
       for await (const message of q) {
+        this.track(message);
         for (const event of this.normalizer.normalize(message)) this.emit(event);
         if (message.type === "result") this.endTurn();
       }
@@ -235,8 +299,16 @@ export class SessionRun {
     // Any prompt still open belongs to the finished turn.
     for (const p of [...this.pending.values()]) p.settle({ behavior: "deny", message: "Turn ended." }, "cancelled");
     this.setState("idle");
+    if (!this.working) this.whenIdle();
+  }
+
+  /** Nothing is running: close after a long idle period, or soon if nobody is watching. History stays on disk. */
+  private whenIdle(): void {
+    if (this.state === "closed") return;
+    this.clearIdle();
     this.idleTimer = setTimeout(() => this.close("Closed after inactivity"), IDLE_CLOSE_MS);
     this.idleTimer.unref();
+    if (this.clients.size === 0) this.scheduleDetachedClose();
   }
 
   private clearIdle(): void {
@@ -251,7 +323,10 @@ export class SessionRun {
   private canUseTool: CanUseTool = (toolName, input, options) =>
     new Promise<PermissionResult>((resolve) => {
       const requestId = randomUUID();
-      const sessionSuggestions = (options.suggestions ?? []).filter((s) => s.destination === "session");
+      const suggestions = (options.suggestions ?? []).filter((s) => s.type !== "removeRules" && s.type !== "removeDirectories");
+      const sessionSuggestions = suggestions.map((s) => ({ ...s, destination: "session" as const }));
+      const rememberRules = [...new Set(suggestions.flatMap(describeUpdate))];
+      const savedTo = suggestions.map((s) => WHERE[s.destination]).find(Boolean);
       const request: PermissionRequest = {
         requestId,
         toolName,
@@ -261,7 +336,9 @@ export class SessionRun {
         description: options.description,
         decisionReason: options.decisionReason,
         blockedPath: options.blockedPath,
-        canRemember: sessionSuggestions.length > 0,
+        canRemember: rememberRules.length > 0,
+        rememberRules,
+        alwaysAllowWhere: rememberRules.length > 0 ? savedTo : undefined,
         agentId: options.agentID,
       };
 
@@ -275,24 +352,19 @@ export class SessionRun {
 
       if (options.signal.aborted) return resolve({ behavior: "deny", message: "Cancelled." });
       options.signal.addEventListener("abort", onAbort, { once: true });
-      this.pending.set(requestId, { request, input, sessionSuggestions, settle });
+      this.pending.set(requestId, { request, input, suggestions, sessionSuggestions, settle });
       this.broadcast({ type: "permission.request", sessionId: this.sessionId, ...request });
     });
 
   /** Returns false if the request is unknown (already settled or never existed). */
-  respond(requestId: string, decision: "allow" | "deny", rememberForSession = false, message?: string): boolean {
+  respond(requestId: string, decision: "allow" | "deny", remember?: "session" | "always", message?: string): boolean {
     const p = this.pending.get(requestId);
     if (!p) return false;
     if (decision === "allow") {
-      p.settle(
-        {
-          behavior: "allow",
-          updatedInput: p.input,
-          // Only session-scoped suggestions: never write the user's settings files from here.
-          updatedPermissions: rememberForSession && p.sessionSuggestions.length ? p.sessionSuggestions : undefined,
-        },
-        "allowed",
-      );
+      // "always" hands Claude Code its own suggestions back unchanged, so Claude Code saves the
+      // rule exactly as the terminal's "don't ask again" does. We never edit settings files ourselves.
+      const updates = remember === "always" && p.request.alwaysAllowWhere ? p.suggestions : remember ? p.sessionSuggestions : [];
+      p.settle({ behavior: "allow", updatedInput: p.input, updatedPermissions: updates.length ? updates : undefined }, "allowed");
     } else {
       p.settle({ behavior: "deny", message: message?.trim() || "The user denied this action." }, "denied");
     }

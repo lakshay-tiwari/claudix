@@ -7,7 +7,7 @@
  */
 
 export const WS_PATH = "/ws";
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** Permission modes the UI may choose. Bypass modes are intentionally not offered. */
 export const ALLOWED_PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
@@ -52,6 +52,11 @@ export type ClientMessage =
       decision: "allow" | "deny";
       /** Allow: also apply the SDK's session-scoped suggestions so similar calls aren't asked again. */
       rememberForSession?: boolean;
+      /**
+       * Allow and don't ask again: "session" for this conversation only, "always" to save
+       * the rule where Claude Code suggests (the same choice the terminal offers).
+       */
+      remember?: "session" | "always";
       /** Deny: reason shown to Claude. */
       message?: string;
     };
@@ -110,6 +115,13 @@ export interface PermissionRequest {
   blockedPath?: string;
   /** True when "allow for this session" is available. */
   canRemember: boolean;
+  /**
+   * What "don't ask again" would allow, as Claude Code offers it in the terminal
+   * (e.g. "Bash(npm test:*)"). Empty when nothing can be remembered.
+   */
+  rememberRules?: string[];
+  /** Where "Always allow" is saved, when Claude Code suggests saving it (e.g. "this project"). */
+  alwaysAllowWhere?: string;
   /** Set when a subagent asked. */
   agentId?: string;
 }
@@ -210,6 +222,7 @@ export function isClientMessage(value: unknown): value is ClientMessage {
         isStr(v.requestId) &&
         (v.decision === "allow" || v.decision === "deny") &&
         (v.rememberForSession === undefined || typeof v.rememberForSession === "boolean") &&
+        (v.remember === undefined || v.remember === "session" || v.remember === "always") &&
         (v.message === undefined || isStr(v.message))
       );
     default:

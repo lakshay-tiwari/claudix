@@ -140,7 +140,7 @@ export function createWsServer(log: FastifyBaseLogger, registry: Registry, hub: 
       case "permission.respond": {
         const run = registry.get(msg.sessionId);
         if (!run.hasClient(client)) throw new ChatError("bad_request", "Attach to the session before responding.");
-        if (!run.respond(msg.requestId, msg.decision, msg.rememberForSession, msg.message)) {
+        if (!run.respond(msg.requestId, msg.decision, msg.remember ?? (msg.rememberForSession ? "session" : undefined), msg.message)) {
           throw new ChatError("not_found", "This permission request is no longer pending.");
         }
         return;

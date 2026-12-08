@@ -7,6 +7,7 @@ import type {
   ChatPermissionMode,
   EffortLevel,
   PermissionRequest,
+  EarlierPrompt,
   ServerMessage,
   SessionHistoryResponse,
   SessionState,
@@ -76,6 +77,8 @@ export interface Conversation {
     /** Transcript offset for "load earlier"; null when everything is loaded. */
     before: number | null;
     loadingEarlier?: boolean;
+    /** The user's prompts in messages that aren't loaded yet, for the prompt navigator. */
+    earlierPrompts?: EarlierPrompt[];
   };
 }
 
@@ -99,7 +102,7 @@ interface ChatState {
   startConversation: (repoId: string, prompt: string) => boolean;
   sendMessage: (sessionId: string, prompt: string) => boolean;
   cancel: (sessionId: string) => void;
-  respond: (sessionId: string, requestId: string, decision: "allow" | "deny", opts?: { remember?: boolean; message?: string }) => void;
+  respond: (sessionId: string, requestId: string, decision: "allow" | "deny", opts?: { remember?: "session" | "always"; message?: string }) => void;
   setPermissionMode: (sessionId: string | null, mode: ChatPermissionMode) => void;
   /** Change model/effort: for new conversations (sessionId null, saved as a preference) or an existing one. */
   setModel: (sessionId: string | null, model: string | null, effort: EffortLevel | null) => void;
@@ -107,6 +110,8 @@ interface ChatState {
   /** Open a stored session: shows it, reads its transcript, and attaches if it's live. */
   openSession: (repoId: string, summary: SessionSummary) => void;
   loadEarlier: (sessionId: string) => Promise<void>;
+  /** Load earlier pages until the transcript message at `index` is shown. */
+  loadUntil: (sessionId: string, index: number) => Promise<void>;
   /** Stop this session's Claude process on the server. History stays on disk. */
   closeSession: (sessionId: string) => void;
   /** After a reload, reopen the conversation that was open before. Runs once. */
@@ -293,6 +298,8 @@ export const useChat = create<ChatState>()(
                 decisionReason: msg.decisionReason,
                 blockedPath: msg.blockedPath,
                 canRemember: msg.canRemember,
+                rememberRules: msg.rememberRules,
+                alwaysAllowWhere: msg.alwaysAllowWhere,
                 agentId: msg.agentId,
               };
               if (c.pending.some((p) => p.requestId === req.requestId)) return c;
@@ -381,7 +388,7 @@ export const useChat = create<ChatState>()(
         },
 
         respond: (sessionId, requestId, decision, opts) =>
-          void send({ type: "permission.respond", sessionId, requestId, decision, rememberForSession: opts?.remember, message: opts?.message }),
+          void send({ type: "permission.respond", sessionId, requestId, decision, remember: opts?.remember, message: opts?.message }),
 
         setPermissionMode: (sessionId, mode) => {
           if (!sessionId) return set({ newPermissionMode: mode });
@@ -433,7 +440,7 @@ export const useChat = create<ChatState>()(
                   ...x,
                   // Anything that streamed in while the transcript was loading stays after it.
                   items: [...itemsFromEvents(res.events), ...x.items],
-                  history: { status: "done", before: res.before },
+                  history: { status: "done", before: res.before, earlierPrompts: res.earlierPrompts },
                 })),
               (err: unknown) => patch(sessionId, (x) => ({ ...x, history: { ...x.history, status: "error", error: errorMessage(err) } })),
             );
@@ -479,10 +486,20 @@ export const useChat = create<ChatState>()(
             patch(sessionId, (x) => ({
               ...x,
               items: [...itemsFromEvents(res.events), ...x.items],
-              history: { status: "done", before: res.before },
+              history: { status: "done", before: res.before, earlierPrompts: res.earlierPrompts },
             }));
           } catch (err) {
             patch(sessionId, (x) => ({ ...x, history: { ...x.history, loadingEarlier: false, error: errorMessage(err) } }));
+          }
+        },
+
+        loadUntil: async (sessionId, index) => {
+          for (;;) {
+            const before = get().conversations[sessionId]?.history.before;
+            if (before == null || before <= index) return;
+            await get().loadEarlier(sessionId);
+            // Stop if nothing loaded (an error, or another load already running).
+            if (get().conversations[sessionId]?.history.before === before) return;
           }
         },
       };

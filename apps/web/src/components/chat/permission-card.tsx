@@ -14,6 +14,7 @@ export function PermissionCard({ sessionId, request, repoPath }: { sessionId: st
   const [denying, setDenying] = useState(false);
   const [reason, setReason] = useState("");
   const summary = toolSummary(request.toolName, request.input, repoPath);
+  const rules = request.rememberRules?.join(", ");
 
   return (
     <div className="rounded-lg border border-warn/30 bg-warn/5 p-3 text-sm" role="alertdialog" aria-label={`Allow ${request.toolName}?`}>
@@ -58,17 +59,33 @@ export function PermissionCard({ sessionId, request, repoPath }: { sessionId: st
       ) : (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => respond(sessionId, request.requestId, "allow")}>
-            Allow
+            Allow once
           </Button>
           {request.canRemember && (
-            <Button size="sm" variant="secondary" onClick={() => respond(sessionId, request.requestId, "allow", { remember: true })}>
+            <Button size="sm" variant="secondary" title={rules ? `Don't ask again in this conversation for: ${rules}` : undefined} onClick={() => respond(sessionId, request.requestId, "allow", { remember: "session" })}>
               Allow for this session
+            </Button>
+          )}
+          {request.canRemember && request.alwaysAllowWhere && (
+            <Button
+              size="sm"
+              variant="secondary"
+              title={`Don't ask again for: ${rules}. Saved by Claude Code to ${request.alwaysAllowWhere}, so it also applies in the terminal.`}
+              onClick={() => respond(sessionId, request.requestId, "allow", { remember: "always" })}
+            >
+              Always allow
             </Button>
           )}
           <Button size="sm" variant="ghost" onClick={() => setDenying(true)}>
             Deny…
           </Button>
         </div>
+      )}
+      {!denying && request.canRemember && rules && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Don&apos;t-ask-again covers <span className="font-mono text-foreground/80">{rules}</span>
+          {request.alwaysAllowWhere && <> · &ldquo;Always allow&rdquo; is saved for {request.alwaysAllowWhere}</>}
+        </p>
       )}
     </div>
   );

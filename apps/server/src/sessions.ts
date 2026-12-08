@@ -9,12 +9,14 @@
  */
 import { realpath } from "node:fs/promises";
 import { getSessionInfo, getSessionMessages, listSessions, type SDKSessionInfo, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { AgentEvent, Repository, SessionHistoryResponse, SessionSummary } from "@claudix/shared";
+import type { AgentEvent, EarlierPrompt, Repository, SessionHistoryResponse, SessionSummary } from "@claudix/shared";
 import { HttpError } from "./errors";
 import { flattenToolContent } from "./agent/normalize";
+import { messagesBeforeCompaction } from "./compacted-history";
 
 const MAX_TOOL_RESULT_CHARS = 8_000;
 const DEFAULT_PAGE = 400;
+const MAX_OUTLINE_CHARS = 300;
 const MAX_PAGE = 2_000;
 
 /** Resolve a recorded cwd; fall back to the literal string if it no longer exists. */
@@ -88,6 +90,12 @@ export async function loadSessionHistory(
   } catch {
     throw new HttpError("internal", "Could not read this session's transcript");
   }
+  // After a compaction the SDK starts at the boundary; add what came before it.
+  const first = messages[0];
+  if (first?.type === "system") {
+    const older = await messagesBeforeCompaction(repo.path, sessionId, first.uuid).catch(() => []);
+    if (older.length) messages = [...older, ...messages];
+  }
   const total = messages.length;
   const limit = Math.min(Math.max(page.limit ?? DEFAULT_PAGE, 1), MAX_PAGE);
   const end = Math.min(page.before ?? total, total);
@@ -101,7 +109,17 @@ export async function loadSessionHistory(
       events.push({ kind: "notice", level: "warning", text: "An entry in this transcript could not be displayed." });
     }
   }
-  return { sessionId, events, total, before: start > 0 ? start : null };
+  const earlierPrompts: EarlierPrompt[] = [];
+  for (let i = 0; i < start; i++) {
+    try {
+      for (const e of historyEvents(messages[i]!)) {
+        if (e.kind === "user_prompt") earlierPrompts.push({ index: i, text: e.text.slice(0, MAX_OUTLINE_CHARS) });
+      }
+    } catch {
+      // Skip unreadable entries, as above.
+    }
+  }
+  return { sessionId, events, total, before: start > 0 ? start : null, earlierPrompts };
 }
 
 // ── Transcript entry → AgentEvents ───────────────────────────
