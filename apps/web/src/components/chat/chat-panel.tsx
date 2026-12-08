@@ -81,6 +81,7 @@ export function ChatPanel({ repo }: { repo: RepositoryWithStatus }) {
           <Composer
             ref={composer}
             hero
+            repoId={repo.id}
             placeholder={`How can I help with ${repo.name} today?`}
             running={!!pendingStart}
             disabled={!!disabledReason}
@@ -141,6 +142,7 @@ export function ChatPanel({ repo }: { repo: RepositoryWithStatus }) {
       <Timeline conversation={activeForRepo} repoPath={repo.path} />
       <Composer
         placeholder="Reply to Claude…"
+        repoId={repo.id}
         running={activeForRepo.state === "running" || activeForRepo.state === "starting"}
         disabled={!!disabledReason}
         disabledReason={disabledReason}

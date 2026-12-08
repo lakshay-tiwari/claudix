@@ -135,6 +135,17 @@ export interface FsFileResponse {
   content: string | null;
 }
 
+/** Largest file the upload endpoint accepts. */
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+export interface FsUploadResponse {
+  /** Repository-relative path the file was saved to. */
+  path: string;
+  /** Final file name; differs from the requested one when that name was taken. */
+  name: string;
+  size: number;
+}
+
 export interface SettingsResponse {
   /** Directory names hidden from the explorer. Does not affect what Claude can access. */
   ignoredDirs: string[];

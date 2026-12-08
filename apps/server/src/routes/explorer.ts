@@ -1,10 +1,12 @@
 import type { FastifyInstance } from "fastify";
-import { sanitizeUi, type FsFileResponse, type FsListResponse, type FsSearchResponse, type GitStatusResponse, type ListModelsResponse, type SettingsResponse, type UiPreferences, type UpdateIgnoredDirsRequest } from "@claudix/shared";
+import { MAX_UPLOAD_BYTES, sanitizeUi, type FsFileResponse, type FsUploadResponse, type FsListResponse, type FsSearchResponse, type GitStatusResponse, type ListModelsResponse, type SettingsResponse, type UiPreferences, type UpdateIgnoredDirsRequest } from "@claudix/shared";
 import { gitStatus } from "../git";
 import { isAllowedModel, listModels } from "../models";
 import { loadConfig, updateConfig } from "../config";
 import { HttpError } from "../errors";
 import { listDir, readFile, searchFiles } from "../explorer/explorer";
+import { saveUpload } from "../explorer/upload";
+import { isAllowedOrigin } from "../security";
 import type { WatchHub } from "../explorer/watch-hub";
 import { resolveRepository } from "../repos";
 
@@ -82,6 +84,32 @@ export async function explorerRoutes(app: FastifyInstance, opts: { hub: WatchHub
     async (req): Promise<FsFileResponse> => {
       const repo = await resolveRepository(req.params.id);
       return readFile(repo, req.query.path);
+    },
+  );
+
+  // Raw file bytes for uploads; only these routes accept them.
+  app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: MAX_UPLOAD_BYTES }, (_req, body, done) => done(null, body));
+
+  app.post<{ Params: { id: string }; Querystring: { dir?: string; name: string }; Body: Buffer }>(
+    "/repos/:id/fs/upload",
+    {
+      bodyLimit: MAX_UPLOAD_BYTES,
+      schema: {
+        params: idParams,
+        querystring: {
+          type: "object",
+          required: ["name"],
+          additionalProperties: false,
+          properties: { dir: { type: "string", maxLength: 4096 }, name: { type: "string", minLength: 1, maxLength: 255 } },
+        },
+      },
+    },
+    async (req): Promise<FsUploadResponse> => {
+      // Writes need a request from our own web app, not just a loopback Host.
+      if (!isAllowedOrigin(req.headers.origin)) throw new HttpError("forbidden_host", "Uploads must come from the Claudix web app");
+      if (!Buffer.isBuffer(req.body)) throw new HttpError("bad_request", "Send the file as application/octet-stream");
+      const repo = await resolveRepository(req.params.id);
+      return saveUpload(repo, req.query.dir ?? "", req.query.name, req.body);
     },
   );
 

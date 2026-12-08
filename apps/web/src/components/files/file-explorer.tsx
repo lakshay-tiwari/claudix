@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronRight, ChevronsDownUp, File, Folder, FolderOpen, Link2Off, Loader2, RefreshCw, Search, Settings2, X } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, File, Folder, FolderOpen, Link2Off, Loader2, RefreshCw, Search, Settings2, Upload, X } from "lucide-react";
 import type { FsEntry } from "@claudix/shared";
 import { Button } from "@/components/ui/button";
+import { errorMessage } from "@/lib/api";
+import { droppedFiles, isFileDrag, uploadFile } from "@/lib/upload";
 import { RECENT_MS, useFiles } from "@/store/files";
 import { IgnoredDirsDialog } from "./ignored-dirs-dialog";
 
@@ -19,6 +21,44 @@ export function FileExplorer({ repoId, available }: { repoId: string; available:
   const { dirs, expanded, recent, open, search, setRepo, loadDir, toggleDir, collapseAll, refresh, openFile, setSearch } = useFiles();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  /** Folder files would be dropped into ("" = repository root), while dragging files over the tree. */
+  const [dropDir, setDropDir] = useState<string | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<{ text: string; tone: "muted" | "error" } | null>(null);
+
+  /** Folder under the pointer: a folder row itself, a file row's parent folder, or the root. */
+  const dirAt = (target: EventTarget | null): string => {
+    const row = (target as HTMLElement | null)?.closest?.<HTMLElement>("[data-path]");
+    if (!row) return "";
+    const p = row.dataset.path ?? "";
+    if (row.dataset.kind === "dir") return p;
+    return p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+  };
+
+  async function upload(dir: string, files: File[], skippedFolders = 0) {
+    if (files.length === 0) {
+      if (skippedFolders) setUploadStatus({ text: "Folders can't be uploaded. Drop the files inside them instead.", tone: "error" });
+      return;
+    }
+    const where = dir || "the repository root";
+    setUploadStatus({ text: `Saving ${files.length} file${files.length === 1 ? "" : "s"} to ${where}…`, tone: "muted" });
+    const results = await Promise.allSettled(files.map((f) => uploadFile(repoId, dir, f, f.name)));
+    const failed = results.flatMap((r, i) => (r.status === "rejected" ? [`${files[i]!.name}: ${errorMessage(r.reason)}`] : []));
+    const saved = results.length - failed.length;
+    const renamed = results.flatMap((r, i) => (r.status === "fulfilled" && r.value.name !== files[i]!.name ? [r.value.name] : []));
+    // Show the folder that received the files.
+    const st = useFiles.getState();
+    if (dir && !(st.expanded[repoId] ?? []).includes(dir)) st.toggleDir(dir);
+    else void st.loadDir(dir);
+    setUploadStatus(
+      failed.length
+        ? { text: `${saved ? `Saved ${saved}. ` : ""}Failed: ${failed.join("; ")}`, tone: "error" }
+        : {
+            text: `Saved ${saved} file${saved === 1 ? "" : "s"} to ${where}${renamed.length ? ` (renamed to avoid overwriting: ${renamed.join(", ")})` : ""}${skippedFolders ? ". Folders were skipped." : ""}`,
+            tone: "muted",
+          },
+    );
+  }
 
   useEffect(() => {
     setRepo(available ? repoId : null);
@@ -86,6 +126,19 @@ export function FileExplorer({ repoId, available }: { repoId: string; available:
           </button>
         )}
         </div>
+        <Button size="icon-xs" variant="ghost" aria-label="Upload files" title="Upload files to the repository root (or drop files onto a folder)" onClick={() => fileInput.current?.click()} disabled={!available}>
+          <Upload />
+        </Button>
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            void upload("", [...(e.target.files ?? [])]);
+            e.target.value = "";
+          }}
+        />
         <Button size="icon-xs" variant="ghost" aria-label="Refresh" title="Refresh" onClick={refresh} disabled={!available}>
           <RefreshCw />
         </Button>
@@ -100,7 +153,30 @@ export function FileExplorer({ repoId, available }: { repoId: string; available:
       {!available ? (
         <p className="px-3 pt-3 text-xs text-muted-foreground">Repository folder is missing.</p>
       ) : (
-        <div ref={scroller} className="min-h-0 flex-1 overflow-auto py-1" role="tree" aria-label="Repository files">
+        <div
+          ref={scroller}
+          className={`min-h-0 flex-1 overflow-auto py-1 ${dropDir === "" ? "bg-brand/5 outline-2 -outline-offset-2 outline-brand/60 outline-dashed" : ""}`}
+          role="tree"
+          aria-label="Repository files"
+          onDragOver={(e) => {
+            if (!isFileDrag(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            const dir = searching ? "" : dirAt(e.target);
+            if (dir !== dropDir) setDropDir(dir);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropDir(null);
+          }}
+          onDrop={(e) => {
+            if (!isFileDrag(e)) return;
+            e.preventDefault();
+            const dir = searching ? "" : dirAt(e.target);
+            setDropDir(null);
+            const { files, skippedFolders } = droppedFiles(e.dataTransfer);
+            void upload(dir, files, skippedFolders);
+          }}
+        >
           {searching && !search.loading && search.results.length === 0 && (
             <p className="px-3 py-2 text-xs text-muted-foreground">{search.error ?? "No matching files"}</p>
           )}
@@ -154,12 +230,21 @@ export function FileExplorer({ repoId, available }: { repoId: string; available:
                   expanded={row.expanded}
                   active={open?.path === entry.path}
                   recent={isRecent(entry.path)}
+                  dropTarget={!!dropDir && dropDir === entry.path}
                   onClick={() => (entry.kind === "dir" ? toggleDir(entry.path) : entry.kind === "file" ? openFile(entry.path) : undefined)}
                 />
               );
             })}
           </div>
           {searching && search.truncated && <p className="px-3 py-2 text-[11px] text-muted-foreground">Showing the first matches. Refine your search to see more.</p>}
+        </div>
+      )}
+      {uploadStatus && (
+        <div className={`flex shrink-0 items-start gap-1.5 border-t px-3 py-1.5 text-[11px] ${uploadStatus.tone === "error" ? "text-danger" : "text-muted-foreground"}`}>
+          <span className="min-w-0 flex-1 break-words">{uploadStatus.text}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setUploadStatus(null)} className="shrink-0 hover:text-foreground">
+            <X className="size-3" />
+          </button>
         </div>
       )}
       <IgnoredDirsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
@@ -173,10 +258,12 @@ function TreeRow(props: {
   expanded: boolean;
   active: boolean;
   recent: boolean;
+  /** Files being dragged over the tree would land in this folder. */
+  dropTarget?: boolean;
   style: React.CSSProperties;
   onClick: () => void;
 }) {
-  const { entry, depth, expanded, active, recent, style, onClick } = props;
+  const { entry, depth, expanded, active, recent, dropTarget, style, onClick } = props;
   const inert = entry.kind === "symlink" || entry.kind === "other";
   return (
     <button
@@ -185,12 +272,13 @@ function TreeRow(props: {
       aria-expanded={entry.kind === "dir" ? expanded : undefined}
       aria-selected={active}
       data-path={entry.path}
+      data-kind={entry.kind}
       title={inert ? `${entry.path} (${entry.kind === "symlink" ? "link outside the repository or broken" : "special file"})` : entry.path}
       disabled={inert}
       onClick={onClick}
       style={{ ...style, paddingLeft: 8 + depth * 14 }}
       className={`flex items-center gap-1 pr-2 text-left text-[13px] ${
-        active ? "bg-sidebar-accent text-foreground" : inert ? "text-muted-foreground/60" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+        dropTarget ? "bg-brand/15 text-foreground ring-1 ring-brand/60 ring-inset" : active ? "bg-sidebar-accent text-foreground" : inert ? "text-muted-foreground/60" : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
       }`}
     >
       <span className="flex size-4 shrink-0 items-center justify-center">
